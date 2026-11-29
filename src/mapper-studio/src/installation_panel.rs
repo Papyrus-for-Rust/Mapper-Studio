@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::HashMap;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -10,7 +9,7 @@ enum CacheReset {
 
 #[derive(Default)]
 pub struct Panel {
-    names: HashMap<u64, String>,
+    rename: Option<(u64, String)>,
     reset: Option<CacheReset>,
     pub message: String,
 }
@@ -68,38 +67,109 @@ impl Panel {
         false
     }
 
-    pub fn controls(&mut self,ui:&mut egui::Ui,prefs:&mut mapper_studio::preferences::Preferences,busy:bool)->(bool,Option<Action>){
-        let mut changed=false;let mut action=None;
-        let entries=prefs.installations.clone();let mut remove=None;
-        egui::ScrollArea::vertical().id_salt("rust-installations").max_height(210.).show(ui,|ui|{
-            for entry in &entries {ui.push_id(entry.id,|ui|{
-                ui.horizontal(|ui|{
-                    let name=self.names.entry(entry.id).or_insert_with(||entry.name.clone());
-                    let edit=ui.add(egui::TextEdit::singleline(name).char_limit(80).desired_width((ui.available_width()-160.).max(95.)));
-                    if edit.lost_focus() {let clean=name.trim().to_owned();
-                        if !clean.is_empty()&&!clean.chars().any(char::is_control) && let Some(saved)=prefs.installations.iter_mut().find(|e|e.id==entry.id) {
-                            if saved.name!=clean {saved.name=clean.clone();changed=true;}*name=clean;
-                        }else{*name=entry.name.clone();}
+    pub fn controls(
+        &mut self, ui: &mut egui::Ui, prefs: &mut mapper_studio::preferences::Preferences,
+        current: Option<u64>, busy: bool,
+    ) -> (bool, Option<Action>) {
+        let mut changed = false;
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(!self.resetting(), egui::Button::new("Add installation…")).clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .set_title("Add Rust client or dedicated-server folder").pick_folder()
+            {
+                match prefs.remember_installation(path, false) {
+                    Ok(id) => {
+                        let entry = prefs.installations.iter().find(|entry| entry.id == id).unwrap();
+                        self.rename = Some((id, entry.name.clone()));
+                        self.message.clear();
+                        changed = true;
+                        ui.memory_mut(|memory| memory.request_focus(egui::Id::new(("installation-name", id))));
                     }
-                    let active=prefs.selected_installation==Some(entry.id);
-                    if ui.add_enabled(!busy&&!active,egui::Button::new(if active{"Selected"}else{"Use"})).clicked()
-                        && let Ok(path)=prefs.select_installation(entry.id){changed=true;action=Some(Action::Select(path));}
-                    if ui.add_enabled(!busy,egui::Button::new("Remove")).on_hover_text("Forget this registration. The Rust folder and its game files are kept.").clicked(){remove=Some(entry.id);}
-                });
-                ui.add(egui::Label::new(egui::RichText::new(entry.path.display().to_string()).small()).truncate()).on_hover_text(entry.path.display().to_string());
-                ui.separator();
-            });}
-        });
-        if let Some(id)=remove {if prefs.forget_installation(id){action=Some(Action::Forget);}self.names.remove(&id);changed=true;}
-        ui.horizontal_wrapped(|ui|{
-            if ui.add_enabled(!busy,egui::Button::new("Add Rust folder…")).clicked()
-                && let Some(path)=rfd::FileDialog::new().set_title("Add Rust client or dedicated-server folder").pick_folder(){
-                let select=prefs.rust_folder.is_none();
-                match prefs.remember_installation(path,select){Ok(id)=>{changed=true;if select {action=Some(Action::Select(prefs.select_installation(id).unwrap()));}},Err(e)=>self.message=e}
+                    Err(error) => self.message = error,
+                }
             }
-            if ui.add_enabled(!busy&&self.reset.is_none(),egui::Button::new("Reset cache")).on_hover_text("Rebuild extracted data shared by all Rust installations. Archives previous snapshots and preserves maps, recipes, icons, terrain variants and saved source pins.").clicked(){action=Some(Action::Reset);}
+            if ui.add_enabled(!busy && !self.resetting(), egui::Button::new("Reset cache"))
+                .on_hover_text("Rebuild shared extracted data. Maps, recipes and installation registrations are kept.")
+                .clicked()
+            {
+                action = Some(Action::Reset);
+            }
         });
-        if prefs.installations.is_empty(){ui.small("Add regular Rust, staging, or a retained older build.");}
+        if prefs.installations.is_empty() {
+            ui.label("Add a Rust client, Staging, or dedicated server folder.");
+        }
+        let entries = prefs.installations.clone();
+        let mut remove = None;
+        egui::ScrollArea::vertical().id_salt("rust-installations").max_height(260.).show(ui, |ui| {
+            for entry in &entries {
+                ui.push_id(entry.id, |ui| {
+                    ui.add_space(4.);
+                    if let Some((id, name)) = &mut self.rename && *id == entry.id {
+                        let mut finish_rename = false;
+                        ui.horizontal_wrapped(|ui| {
+                            let id = egui::Id::new(("installation-name", entry.id));
+                            let field = ui.add(egui::TextEdit::singleline(name).id(id)
+                                .char_limit(80).desired_width(180.).hint_text("Installation name"));
+                            let enter = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                            if ui.button("Save name").clicked() || enter {
+                                match prefs.rename_installation(entry.id, name) {
+                                    Ok(renamed) => {
+                                        changed |= renamed;
+                                        finish_rename = true;
+                                        self.message.clear();
+                                    }
+                                    Err(error) => {
+                                        self.message = error;
+                                        field.request_focus();
+                                    }
+                                }
+                            } else if ui.button("Cancel").clicked() || field.has_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Escape))
+                            {
+                                finish_rename = true;
+                                self.message.clear();
+                            }
+                        });
+                        if finish_rename {
+                            self.rename = None;
+                        }
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(&entry.name).strong()).truncate());
+                            if current == Some(entry.id) {
+                                ui.weak("In this recipe");
+                            } else if ui.add_enabled(!busy, egui::Button::new("Use"))
+                                .on_hover_text("Use this installation in the active recipe.").clicked()
+                            {
+                                action = Some(Action::Select(entry.path.clone()));
+                            }
+                            if ui.button("Rename").clicked() {
+                                self.rename = Some((entry.id, entry.name.clone()));
+                                self.message.clear();
+                                ui.memory_mut(|memory| memory.request_focus(egui::Id::new(("installation-name", entry.id))));
+                            }
+                            if ui.add_enabled(!busy, egui::Button::new("Remove"))
+                                .on_hover_text("Remove the registration from Mapper. Rust files stay on disk.").clicked()
+                            {
+                                remove = Some(entry.id);
+                            }
+                        });
+                    }
+                    let path = entry.path.display().to_string();
+                    ui.add(egui::Label::new(egui::RichText::new(&path).small()).truncate())
+                        .on_hover_text(&path);
+                    ui.separator();
+                });
+            }
+        });
+        if let Some(id) = remove {
+            prefs.forget_installation(id);
+            if current == Some(id) {
+                action = Some(Action::Forget);
+            }
+            changed = true;
+        }
         if let Some(reset) = &self.reset {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -117,6 +187,40 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_recipe_identity_restores_its_folder_after_using_another_installation() {
+        use mapper_studio::{installation::{Installation, InstallationKind, SourceFile}, preferences::Preferences};
+        let identity = |digest: &str| Installation {
+            kind: InstallationKind::Client,
+            native: SourceFile {
+                relative_path: "RustClient_Data/Plugins/x86_64/RustNative.dll".into(),
+                sha256: digest.repeat(64),
+                bytes: 1,
+            },
+            scene_manifest: None,
+        };
+        let regular = identity("a");
+        let staging = identity("b");
+        let mut prefs = Preferences::default();
+        let regular_id = prefs.remember_installation("C:/Steam/Rust".into(), true).unwrap();
+        prefs.remember_installation("D:/Steam/Rust Staging".into(), true).unwrap();
+        prefs.installations[0].identity = Some(regular.clone());
+        prefs.installations[1].identity = Some(staging.clone());
+        assert!(prefs.rename_installation(regular_id, "  Live  ").unwrap());
+        assert!(prefs.rename_installation(regular_id, " ").is_err());
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        prefs.save(&path).unwrap();
+        let mut prefs = Preferences::load(&path).unwrap();
+        assert_eq!(prefs.installation_for_source(&regular).unwrap().name, "Live");
+        assert_eq!(prefs.restore_installation(Some(&regular)), Some("C:/Steam/Rust".into()));
+        assert_eq!(prefs.restore_installation(Some(&staging)), Some("D:/Steam/Rust Staging".into()));
+        assert_eq!(prefs.restore_installation(None), Some("D:/Steam/Rust Staging".into()));
+        prefs.forget_installation(regular_id);
+        assert_eq!(prefs.restore_installation(Some(&regular)), None);
+    }
 
     #[test]
     fn installation_restore_waits_for_cache_archive_to_finish() {

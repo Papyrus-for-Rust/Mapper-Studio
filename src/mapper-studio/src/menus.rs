@@ -177,10 +177,15 @@ impl Studio {
         self.topology_tool.cancel_stroke();
         self.plugins.cancel();
         if !self.undo_generation_draft(redo) {
+            let source = self.project.installation.clone();
             if redo {
                 self.history.redo(&mut self.project);
             } else {
                 self.history.undo(&mut self.project);
+            }
+            if self.project.installation != source {
+                self.source.cancel_inspection();
+                self.restore_source = true;
             }
             self.refresh_layout_status();
         }

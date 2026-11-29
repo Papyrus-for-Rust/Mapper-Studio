@@ -17,6 +17,18 @@ impl Studio {
         self.settings_open = true;
     }
 
+    pub(super) fn apply_recipe_installation(&mut self, ctx: &egui::Context) {
+        let Some((id, root)) = self.recipe_tabs.pending_installation.take() else { return };
+        if self.generation_in_progress() || self.drag_before.is_some() {
+            return;
+        }
+        self.activate_recipe(id);
+        if self.recipe_tabs.active() == id {
+            self.restore_source = false;
+            self.source.start(root, &self.project, ctx);
+        }
+    }
+
     pub(super) fn prepare_installation_startup(&mut self) {
         self.restore_source = true;
         self.installation_setup_open = self.preferences.rust_folder.is_none();
@@ -124,8 +136,12 @@ impl Studio {
     pub(super) fn tick_preferences(&mut self, ctx: &egui::Context) {
         if self.restore_source && !self.installation_library.resetting() {
             self.restore_source = false;
-            if let Some(root) = self.preferences.rust_folder.clone() {
-                self.source.start(root, &self.project, ctx);
+            if let Some(root) = self.preferences.restore_installation(self.project.installation.as_ref()) {
+                if self.source.bound_root_ref(&self.project) != Some(root.as_path()) {
+                    self.source.start(root, &self.project, ctx);
+                }
+            } else if self.source.bound_root_ref(&self.project).is_none() {
+                self.source.forget(true);
             }
         }
         self.monument_icons.tick(&self.project,self.source.bound_root(&self.project),self.prefabs.catalog(&self.project),ctx);
@@ -197,8 +213,21 @@ impl Studio {
     }
     pub(super) fn persist_preferences(&mut self) {
         let mut current = self.preferences.clone();
-        if let Some(root) = self.source.selected_root()
-            && let Err(error)=current.remember_installation(root,true){self.settings_message=error;}
+        if let (Some(root), Some(identity)) = (
+            self.source.bound_root_ref(&self.project),
+            self.project.installation.as_ref(),
+        ) {
+            match current.remember_installation(root.to_owned(), true) {
+                Ok(id) => {
+                    if let Some(entry) = current.installations.iter_mut().find(|entry| entry.id == id)
+                        && entry.identity.as_ref() != Some(identity)
+                    {
+                        entry.identity = Some(identity.clone());
+                    }
+                }
+                Err(error) => self.settings_message = error,
+            }
+        }
         current.live_generation = self.live_generation;
         current.map_grid = self.grid;
         current.map_no_build = self.show_no_build;
@@ -291,15 +320,20 @@ impl Studio {
             || !mapper_studio::loading_progress::active().is_empty()
             || self.installation_library.resetting();
         preference_section(ui, "Installation library");
-        let (changed, action) = self
-            .installation_library
-            .controls(ui, &mut self.preferences, busy);
+        let current = self.source.bound_root_ref(&self.project).and_then(|root| {
+            self.preferences.installations.iter()
+                .find(|entry| mapper_studio::installations::key(root) == mapper_studio::installations::key(&entry.path))
+                .map(|entry| entry.id)
+        });
+        let (changed, action) = self.installation_library
+            .controls(ui, &mut self.preferences, current, busy);
         if changed {
             self.save_preferences();
         }
         match action {
-            Some(installation_panel::Action::Select(path)) => {
-                self.source.start(path, &self.project, ui.ctx())
+            Some(installation_panel::Action::Select(root)) => {
+                self.recipe_tabs.pending_installation = Some((self.recipe_tabs.active(), root));
+                self.apply_recipe_installation(ui.ctx());
             }
             Some(installation_panel::Action::Forget) => self.source.forget(false),
             Some(installation_panel::Action::Reset) => {

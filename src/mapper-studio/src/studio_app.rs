@@ -2746,6 +2746,7 @@ impl eframe::App for Studio {
         }
         self.apply_tab_request();
         self.generation.finish_preview_frame(&self.dock);
+        self.apply_recipe_installation(&ctx);
         self.installation_setup_window(&ctx);
         self.recipe_settings_window(&ctx);
         self.tick_recipe_library(&ctx);
@@ -5106,20 +5107,20 @@ mod tests {
             let ctx=egui::Context::default();ctx.set_visuals(if dark{egui::Visuals::dark()}else{egui::Visuals::light()});
             let mut app=fixture(&ctx);let recipe=app.project.clone();
             app.preferences.remember_installation("C:/Steam/steamapps/common/Rust".into(),true).unwrap();
-            let staging=app.preferences.remember_installation("D:/SteamLibrary/steamapps/common/Rust - Staging".into(),false).unwrap();
+            app.preferences.remember_installation("D:/SteamLibrary/steamapps/common/Rust - Staging".into(),false).unwrap();
             app.preferences.installations[0].name="Regular Rust".into();app.preferences.installations[1].name="Staging".into();
             let mut textures=snapshot::Textures::default();let mut last=None;
-            for _ in 0..2 {let mut out=ctx.run_ui(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(width as f32,height as f32))),focused:true,..Default::default()},|ui|{app.installation_library.controls(ui,&mut app.preferences,false);});textures.update(&out.textures_delta);out.textures_delta.clear();last=Some(out);}
+            for _ in 0..2 {let mut out=ctx.run_ui(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(width as f32,height as f32))),focused:true,..Default::default()},|ui|{app.installation_library.controls(ui,&mut app.preferences,Some(1),false);});textures.update(&out.textures_delta);out.textures_delta.clear();last=Some(out);}
             let out=last.unwrap();
             let find=|label:&str|out.shapes.iter().find_map(|s|if let egui::Shape::Text(t)=&s.shape {if t.galley.job.text==label {Some(t.pos+t.galley.rect.center().to_vec2())}else{None}}else{None});
             assert!(find("Regular Rust").is_some());assert!(find("Staging").is_some());assert!(find("Reset cache").is_some());
             let use_button=find("Use").unwrap();assert!(use_button.x<width as f32);assert_eq!(app.project,recipe);
             if let Some(dir)=std::env::var_os("MAPPER_UI_SNAPSHOT_DIR") {let dir=PathBuf::from(dir);std::fs::create_dir_all(&dir).unwrap();let image=textures.raster(&ctx,out,[width,height]);mapper_studio::image_export::write_png(&dir.join(format!("installations-{}-{name}.png",if dark{"dark"}else{"light"})),&image,||false).unwrap();}
             for pressed in [true,false] {let mut out=ctx.run_ui(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(width as f32,height as f32))),events:vec![egui::Event::PointerMoved(use_button),button(use_button,pressed)],focused:true,..Default::default()},|ui|{
-                let (_,action)=app.installation_library.controls(ui,&mut app.preferences,false);
+                let (_,action)=app.installation_library.controls(ui,&mut app.preferences,Some(1),false);
                 if !pressed {assert!(matches!(action,Some(installation_panel::Action::Select(_))));}
             });textures.update(&out.textures_delta);out.textures_delta.clear();}
-            assert_eq!(app.preferences.selected_installation,Some(staging));assert_eq!(app.project,recipe);assert!(!app.history.can_undo());
+            assert_eq!(app.preferences.selected_installation,Some(1));assert_eq!(app.project,recipe);assert!(!app.history.can_undo());
         }}
     }
     #[test]

@@ -79,7 +79,7 @@ impl RecipeTab {
 
     fn matches(self, query: &str) -> bool {
         let keywords = match self {
-            Self::Map => "size master seed randomize snapping magnet",
+            Self::Map => "size master seed randomize snapping magnet rust installation staging",
             Self::Seeds => "stage seeds override decoration topology",
             Self::Terrain => "height mountains cliffs islands erosion tiers ocean shoreline rocks",
             Self::Biomes => "arctic temperate arid jungle temperatures rotation biome mix",
@@ -262,6 +262,10 @@ impl Studio {
                 if !terms.is_empty() {
                     open_recipe_section(ui, topic.label());
                 }
+                if topic == RecipeTab::Map {
+                    self.recipe_installation(ui);
+                    ui.add_space(6.);
+                }
                 if wide && topic == RecipeTab::Map {
                     self.wide_recipe_basics(ui);
                     ui.add_space(9.);
@@ -280,6 +284,63 @@ impl Studio {
                 ui.weak("No recipe settings match your search.");
             }
         });
+    }
+
+    fn recipe_installation(&mut self, ui: &mut egui::Ui) {
+        let id = self.recipe_tabs.editor();
+        let current = self.project.installation.as_ref()
+            .and_then(|source| self.preferences.installation_for_source(source));
+        let is_active = self.recipe_tabs.active() == id;
+        let bound = self.source.bound_root_ref(&self.project);
+        let saved = bound.and_then(|root| self.preferences.installations.iter()
+            .find(|entry| mapper_studio::installations::key(root) == mapper_studio::installations::key(&entry.path)))
+            .or(current);
+        let can_switch = !self.generation_in_progress()
+            && self.drag_before.is_none() && !self.source.inspecting()
+            && !self.source.has_pending_source() && !self.installation_library.resetting();
+        let caption = if is_active && self.source.inspecting() {
+            "Checking installation…"
+        } else if let Some(entry) = saved {
+            &entry.name
+        } else if self.project.installation.is_some() {
+            "Locate saved installation…"
+        } else {
+            "Choose installation…"
+        };
+        let label = ui.label("Rust installation");
+        let mut manage = false;
+        let mut choice = None;
+        ui.add_enabled_ui(can_switch, |ui| {
+            let response = egui::ComboBox::from_id_salt(("recipe-installation", id))
+                .width(ui.available_width().min(420.)).truncate().selected_text(caption)
+                .show_ui(ui, |ui| {
+                    for entry in &self.preferences.installations {
+                        let selected = saved.is_some_and(|saved| saved.id == entry.id);
+                        if ui.selectable_label(selected, &entry.name)
+                            .on_hover_text(entry.path.display().to_string()).clicked()
+                        {
+                            if !selected || bound.is_none() {
+                                choice = Some(entry.path.clone());
+                            }
+                            ui.close();
+                        }
+                    }
+                    if !self.preferences.installations.is_empty() { ui.separator(); }
+                    if ui.button("Manage installations…").clicked() {
+                        manage = true;
+                        ui.close();
+                    }
+                }).response.labelled_by(label.id);
+            if let Some(entry) = saved {
+                response.on_hover_text(entry.path.display().to_string());
+            }
+        }).response.on_disabled_hover_text("Wait for generation or installation setup to finish.");
+        if let Some(root) = choice {
+            self.recipe_tabs.pending_installation = Some((id, root));
+        }
+        if manage {
+            self.open_installation_settings();
+        }
     }
 
     fn recipe_generation_rules(&mut self, ui: &mut egui::Ui) {
@@ -1631,6 +1692,45 @@ mod tests {
             }
             _ => None,
         })
+    }
+
+    #[test]
+    fn recipe_installation_picker_targets_the_recipe_being_edited() {
+        let ctx = egui::Context::default();
+        workbench_style::install(&ctx);
+        workbench_style::set_reduced_motion(&ctx, true);
+        let mut app = super::super::tests::fixture(&ctx);
+        app.preferences.remember_installation("C:/Steam/Rust".into(), true).unwrap();
+        let staging = "D:/Steam/Rust Staging";
+        app.preferences.remember_installation(staging.into(), false).unwrap();
+        let mut dock = layout();
+        let first = app.recipe_tabs.active();
+        app.add_recipe_tab(first, false, &mut dock);
+        let active = app.recipe_tabs.active();
+        assert_ne!(first, active);
+        let original = app.document_recipe().clone();
+        let render = |app: &mut Studio, events| {
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(280., 450.))),
+                events, focused: true, ..Default::default()
+            }, |ui| app.with_recipe_editor(first, &ctx, |studio| studio.recipe_installation(ui)));
+            output.textures_delta.clear();
+            output
+        };
+        let click = |app: &mut Studio, pos| {
+            for pressed in [true, false] {
+                render(app, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        };
+        let frame = render(&mut app, vec![]);
+        click(&mut app, recipe_text(&frame, "Choose installation…").unwrap());
+        let frame = render(&mut app, vec![]);
+        click(&mut app, recipe_text(&frame, "Rust Staging").unwrap());
+        assert_eq!(app.recipe_tabs.pending_installation, Some((first, staging.into())));
+        assert_eq!(app.recipe_tabs.active(), active);
+        assert_eq!(app.document_recipe(), &original);
     }
 
     #[test]

@@ -99,6 +99,7 @@ pub(super) struct RecipeTabs {
     pub(super) library_keys: std::collections::BTreeMap<u64, u64>,
     pub(super) settings_owner: Option<u64>,
     pub(super) pending_new: Option<(u64, bool)>,
+    pub(super) pending_installation: Option<(u64, PathBuf)>,
 }
 
 #[derive(Default)]
@@ -303,6 +304,10 @@ impl Studio {
         else {
             return;
         };
+        if self.source.inspecting() || self.source.has_pending_source() {
+            self.source.cancel_inspection();
+            self.restore_source = true;
+        }
         let old = self.replace_recipe_draft(next);
         self.recipe_tabs
             .book
