@@ -54,6 +54,10 @@ struct NodeFields {
     wire: Reference,
     #[serde(rename = "MaxDistance")]
     maximum_distance: f32,
+    #[serde(default, rename = "isClient")]
+    is_client: Option<Value>,
+    #[serde(default, rename = "serializedPrefabID")]
+    _serialized_prefab_id: Option<u32>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,6 +165,11 @@ pub(crate) fn templates(
         }
         let values: NodeFields =
             serde_json::from_value(fields(node)?).map_err(|error| error.to_string())?;
+        if let Some(value) = &values.is_client
+            && flag(value)?
+        {
+            return Err("Client-only cable nodes cannot be exported as server wires".into());
+        }
         if !resources.contains_key(&values.wire.guid)
             || !values.maximum_distance.is_finite()
             || values.maximum_distance.abs() > 10000.

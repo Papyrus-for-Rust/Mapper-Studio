@@ -24,6 +24,8 @@ pub enum TerrainMemoryMode {
 
 pub const DEFAULT_RAM_TARGET_PERCENT: usize = 80;
 pub const RAM_TARGET_RANGE: std::ops::RangeInclusive<usize> = 50..=95;
+/// Reserve stack address space for nested terrain and composition stages.
+pub const GENERATION_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 fn ram_headroom_mib(total: u64, available: u64, commit: u64, target: usize) -> usize {
     const MIB: u64 = 1024 * 1024;

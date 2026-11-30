@@ -8,7 +8,7 @@ from extract_verified_prefabs import snapshot,fingerprint
 from mapper_paths import data_root
 from road_stages import activation, source_layout as infrastructure_layout
 from gameplay_sources import verify_code
-KINDS=('GenerateRailRing','GenerateRailLayout','GenerateRailBranching','GenerateRailSiding','GenerateRailTerrain','GenerateRailTopology','GenerateRailTexture','GenerateRailMeshes','CollateTrainTracks')
+KINDS=('GenerateRailRing','GenerateRailLayout','GenerateRailBranching','GenerateRailSiding','GenerateRailTerrain','GenerateRailTopology','GenerateRailTexture','GenerateRailLift','GenerateRailMeshes','CollateTrainTracks')
 LIMIT=4*1024**2
 
 def source_layout(source):
@@ -98,6 +98,11 @@ def main():
             for child in transform['m_Children']:walk(ptr(ptr(child).read_typetree()['m_GameObject']),active,depth+1)
         walk(ptr(setups[0].read_typetree()['m_GameObject']))
         if not stages or len(stages)>64 or len({s['kind'] for s in stages})!=len(stages):raise ValueError('Unexpected surface rail stage coverage')
+        kinds = [stage['kind'] for stage in stages]
+        if ('GenerateRailLift' in kinds) != profile.get('late_clearance', False):
+            raise ValueError('Rail lift stage differs from the selected profile')
+        if 'GenerateRailLift' in kinds and kinds[kinds.index('GenerateRailLift')+1:] != ['GenerateRailMeshes', 'CollateTrainTracks']:
+            raise ValueError('Unexpected rail lift stage order')
         if snapshot(args.rust_root)+[fingerprint(args.rust_root,'Bundles/maps/maps.bundle',512*1024**2)]!=sources or bounded(args.infrastructure,16*1024**2)!=infra_raw or bounded(args.profile)!=profile_raw or implementation()!=before:raise ValueError('Rail extraction source changed')
         if verify_code(args.rust_root,profile,label='Rail')!=code_sources:raise ValueError('Gameplay code changed during extraction')
         # The roster alone is not a rail network, cooked collider or resource decoder.

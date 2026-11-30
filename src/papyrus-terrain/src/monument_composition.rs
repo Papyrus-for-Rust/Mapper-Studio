@@ -589,6 +589,84 @@ fn validate_stamp(s: &Stamp<'_>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum BlendCheck {
+    Clear,
+    Overlap,
+    Budget,
+    Cancelled,
+}
+
+/// Reject a placement if the transformed blend covers a protected topology cell.
+pub fn check_blend_topology(
+    layers: &Layers,
+    s: &Stamp<'_>,
+    mask: i32,
+    work: &mut usize,
+    budget: usize,
+    cancelled: impl Fn() -> bool,
+) -> Result<BlendCheck, String> {
+    if mask == 0 {
+        return Ok(BlendCheck::Clear);
+    }
+    validate_stamp(s)?;
+    let n = layers.surface_resolution;
+    if layers.size == 0 || !(1..=2048).contains(&n) || layers.topology.len() != n * n {
+        return Err("Invalid terrain for monument blend topology".into());
+    }
+    let transform = Transform::new(s);
+    let half = if s.blend.is_some() {
+        [s.size[0] / 2., s.size[2] / 2.]
+    } else {
+        [s.radius; 2]
+    };
+    let quad = s.source_quad_raster.then(|| transform.quad(layers.size, n, half)).transpose()?;
+    let bounds = quad.as_ref().map_or_else(
+        || transform.bounds(f64::from(layers.size), n, half),
+        crate::source_stamp_raster::Quad::bounds,
+    );
+    let to_world = |cell: usize| ((cell as f64 + 0.5) / n as f64 - 0.5) * f64::from(layers.size);
+    for z in bounds[2]..bounds[3] {
+        if cancelled() {
+            return Ok(BlendCheck::Cancelled);
+        }
+        let row = stamp_row(quad.as_ref(), bounds, z);
+        for x in row.indices() {
+            if *work >= budget {
+                return Ok(BlendCheck::Budget);
+            }
+            *work += 1;
+            if layers.topology[z * n + x] & mask == 0 {
+                continue;
+            }
+            let local = transform.local(to_world(x), to_world(z));
+            if blend_opacity(s, local) > 0. {
+                return Ok(BlendCheck::Overlap);
+            }
+        }
+    }
+    Ok(BlendCheck::Clear)
+}
+
+fn blend_opacity(s: &Stamp<'_>, local: [f64; 2]) -> f64 {
+    let Some(blend) = s.blend else {
+        return radial(s, local);
+    };
+    let u = local[0] / s.size[0] + 0.5;
+    let v = 0.5 - local[1] / s.size[2];
+    if !s.source_quad_raster
+        && (!(-1e-12..=1. + 1e-12).contains(&u) || !(-1e-12..=1. + 1e-12).contains(&v))
+    {
+        return 0.;
+    }
+    if s.source_texture_sampling {
+        f64::from(blend.source().alpha_on_validated_stamp(source_uv(u, v))
+            .expect("validated source stamp texture"))
+    } else {
+        blend.channel(u, v, 3)
+    }
+}
+
 /// Exact same height kernel used by composition and candidate assessment.
 fn height_value(
     s: &Stamp<'_>,
@@ -601,21 +679,7 @@ fn height_value(
 ) -> Option<(i16, bool)> {
     let u = local[0] / s.size[0] + 0.5;
     let v = 0.5 - local[1] / s.size[2];
-    let mut opacity = if let Some(blend) = s.blend {
-        if !s.source_quad_raster
-            && (!(-1e-12..=1. + 1e-12).contains(&u) || !(-1e-12..=1. + 1e-12).contains(&v))
-        {
-            return None;
-        }
-        if s.source_texture_sampling {
-            f64::from(blend.source().alpha_on_validated_stamp(source_uv(u, v))
-                .expect("validated source stamp texture"))
-        } else {
-            blend.channel(u, v, 3)
-        }
-    } else {
-        radial(s, local)
-    };
+    let mut opacity = blend_opacity(s, local);
     if opacity == 0. {
         return None;
     }
@@ -1747,6 +1811,29 @@ mod tests {
             auto_cliff_splat: false,
             auto_cliff_topology: false,
         }
+    }
+    #[test]
+    fn protected_topology_respects_the_rotated_blend_and_its_alpha() {
+        let mut terrain = base();
+        let mut monument = stamp();
+        monument.size = [200., 600., 24.];
+        let n = terrain.surface_resolution;
+        let cell = |metres: f64| ((metres / f64::from(terrain.size) + 0.5) * n as f64) as usize;
+        let protected_cell = cell(42.) * n + cell(56.);
+        let river = 16384;
+        terrain.topology[protected_cell] |= river;
+        let check = |monument: &Stamp<'_>, mask, budget, cancelled: fn() -> bool| {
+            check_blend_topology(&terrain, monument, mask, &mut 0, budget, cancelled).unwrap()
+        };
+        assert_eq!(check(&monument, river, usize::MAX, || false), BlendCheck::Overlap);
+        assert_eq!(check(&monument, 1024, usize::MAX, || false), BlendCheck::Clear);
+        monument.yaw_degrees = 0.;
+        assert_eq!(check(&monument, river, usize::MAX, || false), BlendCheck::Clear);
+        monument.yaw_degrees = 37.;
+        monument.blend = Some(image(&[0, 0, 0, 0], 1));
+        assert_eq!(check(&monument, river, usize::MAX, || false), BlendCheck::Clear);
+        assert_eq!(check(&monument, river, 0, || false), BlendCheck::Budget);
+        assert_eq!(check(&monument, river, usize::MAX, || true), BlendCheck::Cancelled);
     }
     #[test]
     fn projected_height_matches_committed_rotated_raster_and_boat_reachability() {

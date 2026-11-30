@@ -1,0 +1,25 @@
+{
+  "format": "papyrus-environment-runtime-profile",
+  "schema": 1,
+  "id": "client-83e70314-environment-1",
+  "kind": "Client",
+  "native": {
+    "relative_path": "RustClient_Data/Plugins/x86_64/RustNative.dll",
+    "bytes": 1753936,
+    "sha256": "0a30b45d91fb1b21419477cdb496060d1229f0b31760cd8da4548a9b48f12914"
+  },
+  "code_sources": [
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 323553104,
+      "sha256": "83e7031444e2c7e14814a506d83aecbe6a11f53d1469aeb4f506d06cffd594c3"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 68319420,
+      "sha256": "d9e6f7efb05b3a2d09e61a4952acd9296b98672ffd115f785b879b2fa2a66cba"
+    }
+  ],
+  "query_layer_mask": 262144,
+  "program": "environment-onenable-1"
+}

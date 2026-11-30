@@ -107,6 +107,7 @@ pub(super) fn start_worker<T: Send + 'static>(
     let worker_ctx = ctx.clone();
     if let Err(error) = std::thread::Builder::new()
         .name(name.to_owned())
+        .stack_size(mapper_studio::generation_resources::GENERATION_STACK_BYTES)
         .spawn(mapper_studio::generation_resources::job_worker(move || {
             let _ = worker_sender.send(work(&worker_ctx));
             worker_ctx.request_repaint();

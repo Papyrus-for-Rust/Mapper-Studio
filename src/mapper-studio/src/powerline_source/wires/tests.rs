@@ -119,6 +119,18 @@ fn first_same_object_helper_is_selected_and_missing_helpers_remain_explicit() {
     );
 }
 #[test]
+fn accepts_staging_server_entity_fields() {
+    let mut rows = runtime_rows();
+    change_fields(&mut rows[0], |fields| {
+        fields["isClient"] = 0.into();
+        fields["serializedPrefabID"] = 0.into();
+    });
+    assert_eq!(templates(&rows, &resources()).unwrap().len(), 1);
+    change_fields(&mut rows[0], |fields| fields["isClient"] = 2.into());
+    assert!(templates(&rows, &resources()).is_err());
+}
+
+#[test]
 fn incomplete_unknown_nonfinite_or_misaligned_component_inputs_fail() {
     for (target, pointer, value) in [
         (0, "/MaxDistance", Value::Null),

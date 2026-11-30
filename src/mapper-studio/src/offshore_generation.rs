@@ -33,6 +33,7 @@ fn profile(catalog: &Catalog) -> Result<Option<Profile>, String> {
         include_str!("../../../compatibility/offshore/client-0f703d43.json"),
         include_str!("../../../compatibility/offshore/client-8dd4e235.json"),
         include_str!("../../../compatibility/offshore/client-58f3263f.json"),
+        include_str!("../../../compatibility/offshore/client-0a30b45d.json"),
     ] {
         let profile: Profile = serde_json::from_str(raw).map_err(|e| e.to_string())?;
         if profile.native_sha256 != catalog.installation.native.sha256 {

@@ -12,10 +12,11 @@ use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path};
 
 const LIMIT: u64 = 16 * 1024 * 1024;
-const PROFILES: [&str; 3] = [
+const PROFILES: [&str; 4] = [
     include_str!("../../../compatibility/cliffs/client-0f703d43.json"),
     include_str!("../../../compatibility/cliffs/client-8dd4e235.json"),
     include_str!("../../../compatibility/cliffs/client-58f3263f.json"),
+    include_str!("../../../compatibility/cliffs/client-0a30b45d.json"),
 ];
 
 #[derive(Deserialize)]
@@ -26,6 +27,10 @@ struct Profile {
     id: String,
     native_sha256: String,
     code_sources: Vec<SourceFile>,
+    /// The kernel fingerprints describe the build used to inspect Mapper's policy.
+    /// Asset preparation still verifies the selected installation's own code receipts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    policy_reference_native_sha256: Option<String>,
     process_sha256: String,
     material_apply_sha256: String,
     material_remove_sha256: String,
@@ -59,6 +64,7 @@ impl Profile {
             ]
             .iter()
             .any(|value| !hash(value))
+            || self.policy_reference_native_sha256.as_deref().is_some_and(|reference| !hash(reference))
             || self.code_sources.len() != 2
             || self.code_sources[0].relative_path != "GameAssembly.dll"
             || self.code_sources[1].relative_path

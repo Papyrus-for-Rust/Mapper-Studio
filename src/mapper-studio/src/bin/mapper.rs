@@ -459,7 +459,16 @@ fn generate(args: &[OsString], cancel: &AtomicBool) -> Result<Value, Error> {
 
 fn run(args: &[OsString], cancel: &AtomicBool) -> Result<Value, Error> {
     if args.first().and_then(|arg| arg.to_str()) == Some("generate") {
-        papyrus_terrain::uniform_cliffs::without_forecast_replay(|| generate(args, cancel))
+        std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new()
+                .name("mapper-generate".into())
+                .stack_size(mapper_studio::generation_resources::GENERATION_STACK_BYTES)
+                .spawn_scoped(scope, || {
+                    papyrus_terrain::uniform_cliffs::without_forecast_replay(|| generate(args, cancel))
+                })
+                .map_err(failure)?;
+            worker.join().map_err(|_| failure("Generation worker panicked"))?
+        })
     } else {
         run_other(args, cancel)
     }

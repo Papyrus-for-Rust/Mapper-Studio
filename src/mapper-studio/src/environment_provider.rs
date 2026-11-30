@@ -256,7 +256,7 @@ impl Source {
         {
             return Err("River environment source bindings changed".into());
         }
-        let source = recipe.load(self.runtime.root(), &catalog.installation, &cancelled)?;
+        let (source, _) = recipe.load(self.runtime.root(), &catalog.installation, &cancelled)?;
         let environments = source
             .environments
             .as_ref()

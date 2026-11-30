@@ -3,10 +3,11 @@ use crate::{Project, installation::SourceFile, prefab_assets::Catalog, prefab_te
 use papyrus_terrain::{clutter_topology, monument_composition::Composed};
 use serde::Deserialize;
 
-const PROFILES: [&str; 3] = [
+const PROFILES: [&str; 4] = [
     include_str!("../../../compatibility/topology/client-0f703d43-clutter.json"),
     include_str!("../../../compatibility/topology/client-8dd4e235-clutter.json"),
     include_str!("../../../compatibility/topology/client-58f3263f-clutter.json"),
+    include_str!("../../../compatibility/topology/client-0a30b45d-clutter.json"),
 ];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +15,9 @@ struct Profile {
     format: String,
     schema: u32,
     native_sha256: String,
+    /// Source build for the inspected reference kernels when reused on compatible stages.
+    #[serde(default)]
+    policy_reference_native_sha256: Option<String>,
     code_sources: Vec<SourceFile>,
     map_scene: SourceFile,
     process_sha256: String,
@@ -33,6 +37,7 @@ fn selected(native: &str) -> Result<Option<Profile>, String> {
         if profile.format != "papyrus-clutter-topology-profile"
             || profile.schema != 1
             || !hash(&profile.native_sha256)
+            || profile.policy_reference_native_sha256.as_deref().is_some_and(|reference| !hash(reference))
             || !hash(&profile.process_sha256)
             || !hash(&profile.callback_sha256)
             || profile.code_sources.len() != 2
