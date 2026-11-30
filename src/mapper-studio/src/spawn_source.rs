@@ -7,11 +7,12 @@ use std::{collections::BTreeMap, io::Read, path::Path};
 const LIMIT: u64 = 4 * 1024 * 1024;
 const CACHE: &str = "papyrus-spawn-cache";
 const DOCUMENT: &str = "spawn.json";
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/topology/client-0f703d43.json"),
     include_str!("../../../compatibility/topology/client-8dd4e235.json"),
     include_str!("../../../compatibility/topology/client-58f3263f.json"),
     include_str!("../../../compatibility/topology/client-0a30b45d.json"),
+    include_str!("../../../compatibility/topology/client-6891ecc0.json"),
 ];
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -3,11 +3,12 @@ use crate::{Project, installation::SourceFile, prefab_assets::Catalog, prefab_te
 use papyrus_terrain::{clutter_topology, monument_composition::Composed};
 use serde::Deserialize;
 
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/topology/client-0f703d43-clutter.json"),
     include_str!("../../../compatibility/topology/client-8dd4e235-clutter.json"),
     include_str!("../../../compatibility/topology/client-58f3263f-clutter.json"),
     include_str!("../../../compatibility/topology/client-0a30b45d-clutter.json"),
+    include_str!("../../../compatibility/topology/client-6891ecc0-clutter.json"),
 ];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

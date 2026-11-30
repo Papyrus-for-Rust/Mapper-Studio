@@ -48,6 +48,7 @@ impl Profile {
             metadata_runtime::CURRENT_ROADSIDE_PROFILE,
             include_str!("../../../compatibility/monuments/client-58f3263f-roadside.json"),
             include_str!("../../../compatibility/monuments/client-0a30b45d-roadside.json"),
+            include_str!("../../../compatibility/monuments/client-6891ecc0-roadside.json"),
         ] {
             let profile: Self = serde_json::from_str(raw).map_err(|e| e.to_string())?;
             if catalog.sources.as_slice() == &profile.sources[..3]

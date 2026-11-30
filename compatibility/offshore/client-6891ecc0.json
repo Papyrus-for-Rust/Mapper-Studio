@@ -1,0 +1,9 @@
+{
+  "format": "papyrus-offshore-world-profile",
+  "schema": 1,
+  "id": "client-6891ecc0-offshore-world-1",
+  "native_sha256": "6891ecc0f937a6e62eedcade778463aecd9ca9b840f1c0e3bf6d024f8fe22aa2",
+  "scene_sha256": "691c35b5de30ee67c8344e5da9d8d31e2dd0c7642aeb9e9f58547d6dcdb8667a",
+  "stage_profile_id": "client-6891ecc0-uncached-stages-1",
+  "lake_type": 4
+}

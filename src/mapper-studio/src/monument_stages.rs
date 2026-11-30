@@ -24,7 +24,7 @@ struct CodeProfile {
     engine: &'static str,
     realm_mask: i32,
 }
-static CODE_PROFILES: [CodeProfile; 4] = [
+static CODE_PROFILES: [CodeProfile; 5] = [
     CodeProfile {
         raw: metadata_runtime::MONUMENT_STAGE_CODE_PROFILE,
         topology: include_str!("../../../compatibility/topology/client-0f703d43.json"),
@@ -52,6 +52,14 @@ static CODE_PROFILES: [CodeProfile; 4] = [
     CodeProfile {
         raw: include_str!("../../../compatibility/monuments/client-0a30b45d-stages.json"),
         topology: include_str!("../../../compatibility/topology/client-0a30b45d.json"),
+        schema: 3,
+        adapter: "papyrus-monument-scene-programs-3",
+        engine: PLACEMENT_GUARDS_VERSION,
+        realm_mask: 1,
+    },
+    CodeProfile {
+        raw: include_str!("../../../compatibility/monuments/client-6891ecc0-stages.json"),
+        topology: include_str!("../../../compatibility/topology/client-6891ecc0.json"),
         schema: 3,
         adapter: "papyrus-monument-scene-programs-3",
         engine: PLACEMENT_GUARDS_VERSION,

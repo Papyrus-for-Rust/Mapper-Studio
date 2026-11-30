@@ -9,11 +9,12 @@ pub(crate) const PROFILE: &str =
     include_str!("../../../compatibility/rivers/client-0f703d43-generation.json");
 const CURRENT_PROFILE: &str =
     include_str!("../../../compatibility/rivers/client-8dd4e235-generation.json");
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     PROFILE,
     CURRENT_PROFILE,
     include_str!("../../../compatibility/rivers/client-58f3263f-generation.json"),
     include_str!("../../../compatibility/rivers/client-0a30b45d-generation.json"),
+    include_str!("../../../compatibility/rivers/client-6891ecc0-generation.json"),
 ];
 pub(crate) fn profile_for(installation: &Installation) -> Result<serde_json::Value, String> {
     installation.validate()?;

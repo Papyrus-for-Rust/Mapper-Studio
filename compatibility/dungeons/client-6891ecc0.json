@@ -1,0 +1,21 @@
+{
+  "format": "papyrus-dungeon-profile",
+  "schema": 1,
+  "id": "client-6891ecc0-dungeon-base-1",
+  "native_sha256": "6891ecc0f937a6e62eedcade778463aecd9ca9b840f1c0e3bf6d024f8fe22aa2",
+  "scene_sha256": "691c35b5de30ee67c8344e5da9d8d31e2dd0c7642aeb9e9f58547d6dcdb8667a",
+  "environment_mask": 64,
+  "socket_roles": {
+    "Horizontal": 0,
+    "Vertical": 1,
+    "Pillar": 2
+  },
+  "link_roles": {
+    "Room": 0,
+    "Corridor": 1,
+    "End": 2
+  },
+  "scope": "Independent socket assembly from inspected managed reference and selected-installation prefab metadata. Game-runtime acceptance remains pending.",
+  "stage_profile_id": "client-6891ecc0-uncached-stages-1",
+  "connection_type": 4
+}

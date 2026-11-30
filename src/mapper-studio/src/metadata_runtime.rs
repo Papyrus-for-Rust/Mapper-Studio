@@ -163,11 +163,12 @@ const SCRIPTS: &[(&str, &str)] = &[
     parser!("river_mesh_stages.py"),
     parser!("extract_prefab_identities.py"),
 ];
-pub(crate) const MONUMENT_PROFILES: [&str; 4] = [
+pub(crate) const MONUMENT_PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/monuments/client-0f703d43.json"),
     include_str!("../../../compatibility/monuments/client-8dd4e235.json"),
     include_str!("../../../compatibility/monuments/client-58f3263f.json"),
     include_str!("../../../compatibility/monuments/client-0a30b45d.json"),
+    include_str!("../../../compatibility/monuments/client-6891ecc0.json"),
 ];
 pub(crate) fn uniform_cliff_extractor_sha256() -> String {
     cliff_extractor_sha256(None)

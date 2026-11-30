@@ -14,11 +14,12 @@ use std::{
 
 const LEGACY_PROFILE: &str =
     include_str!("../../../compatibility/rails/client-0f703d43-reservations.json");
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     LEGACY_PROFILE,
     include_str!("../../../compatibility/rails/client-8dd4e235.json"),
     include_str!("../../../compatibility/rails/client-58f3263f.json"),
     include_str!("../../../compatibility/rails/client-0a30b45d.json"),
+    include_str!("../../../compatibility/rails/client-6891ecc0.json"),
 ];
 
 fn selected_profile(catalog: &Catalog) -> Result<Option<&'static str>, String> {

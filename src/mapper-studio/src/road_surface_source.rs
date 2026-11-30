@@ -122,6 +122,7 @@ pub(crate) fn extraction_profile(
         include_str!("../../../compatibility/infrastructure/client-8dd4e235-surfaces.json"),
         include_str!("../../../compatibility/infrastructure/client-58f3263f-surfaces.json"),
         include_str!("../../../compatibility/infrastructure/client-0a30b45d-surfaces.json"),
+        include_str!("../../../compatibility/infrastructure/client-6891ecc0-surfaces.json"),
     ] {
         let profile: Profile = serde_json::from_str(raw).map_err(|e| e.to_string())?;
         profile.policy.validate()?;

@@ -1,0 +1,30 @@
+{
+  "format": "papyrus-clutter-topology-profile",
+  "schema": 1,
+  "native_sha256": "6891ecc0f937a6e62eedcade778463aecd9ca9b840f1c0e3bf6d024f8fe22aa2",
+  "code_sources": [
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 333800784,
+      "sha256": "e3ab3edb9982d1fde684290acfb3da82f844d7471a9aaee8d98aef211e526c66"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 69569328,
+      "sha256": "2a34c234cf4f02f3167ed53c8d8d75f1c057900382bab16d0e6a378ec5968c86"
+    }
+  ],
+  "map_scene": {
+    "relative_path": "Bundles/maps/maps.bundle",
+    "bytes": 102755984,
+    "sha256": "e51dec0e2dff7117d337d0761e3210b8eed9f748c0dccffd9cd5a279e180e21d"
+  },
+  "process_sha256": "fc798b4d8291c4d0193cf15009d5512e46955861a1d09925c8829352d8e25623",
+  "callback_sha256": "fd7c4f26da5b5764a57d5f82332bd4b99a093998411c14725b690ffa07a96e0c",
+  "policy": {
+    "decor_flag": 512,
+    "clutter_flag": 16777216,
+    "radius_cells": 3
+  },
+  "policy_reference_native_sha256": "58f3263fd5cc1ab31942e14b902e52ff952b65fa08896226d15181a01b486750"
+}
