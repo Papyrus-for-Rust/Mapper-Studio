@@ -7,7 +7,7 @@ const CURRENT_PROFILE: &str =
     include_str!("../../../compatibility/infrastructure/client-8dd4e235-road-paint.json");
 const PROFILE: &str =
     include_str!("../../../compatibility/infrastructure/client-0f703d43-road-paint.json");
-const PROFILES: [(&str, &str, &str); 3] = [
+const PROFILES: [(&str, &str, &str); 4] = [
     (
         PROFILE,
         "client-0f703d43-road-path-paint-1",
@@ -22,6 +22,11 @@ const PROFILES: [(&str, &str, &str); 3] = [
         include_str!("../../../compatibility/infrastructure/client-58f3263f-road-paint.json"),
         "client-58f3263f-road-path-paint-1",
         include_str!("../../../compatibility/monuments/client-58f3263f-roadside.json"),
+    ),
+    (
+        include_str!("../../../compatibility/infrastructure/client-0a30b45d-road-paint.json"),
+        "client-0a30b45d-road-path-paint-1",
+        include_str!("../../../compatibility/monuments/client-0a30b45d-roadside.json"),
     ),
 ];
 #[derive(Debug, Serialize, Deserialize)]
@@ -116,7 +121,7 @@ mod tests {
     #[test]
     fn profiles_keep_versioned_normals_and_bind_their_own_terrain_receipts() {
         let profiles = Profile::known().unwrap();
-        assert_eq!(profiles.len(), 3);
+        assert_eq!(profiles.len(), 4);
         for mut profile in profiles {
             let current = profile.id != "client-0f703d43-road-path-paint-1";
             assert_eq!(profile.post_topology.normal_sampling.is_some(), current);
@@ -124,6 +129,7 @@ mod tests {
                 "client-0f703d43-road-path-paint-1" => "fe2abc8739e73e0dd4ede67176983baa5a674e02cf25772827d5de376720b66a",
                 "client-8dd4e235-road-path-paint-1" => "dfe2cb140cd2e711dae5e238ef094620b510c2e427f77c23226dbd54c35f8385",
                 "client-58f3263f-road-path-paint-1" => "7e593c2df0761ddbd78eecc78e322fc5a43301279cdd20c719e8384ab62af3c7",
+                "client-0a30b45d-road-path-paint-1" => "c463b294315938d19e3c6d29a4eb4d5e3482c545c42114e9bbe4ef3607b92510",
                 other => panic!("Unexpected paint profile {other}"),
             };
             assert_eq!(profile.sha256().unwrap(), expected);

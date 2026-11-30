@@ -1,0 +1,26 @@
+{
+  "format": "papyrus-monument-stage-profile",
+  "schema": 1,
+  "id": "client-0a30b45d-uncached-stages-1",
+  "native_sha256": "0a30b45d91fb1b21419477cdb496060d1229f0b31760cd8da4548a9b48f12914",
+  "scene_sha256": "90c35e5a473f5f663ecad4786e36ae05f350e56483b0135910f0908de99e1817",
+  "activation": "active-in-hierarchy-client-uncached",
+  "code_sources": [
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 323553104,
+      "sha256": "83e7031444e2c7e14814a506d83aecbe6a11f53d1469aeb4f506d06cffd594c3"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 68319420,
+      "sha256": "d9e6f7efb05b3a2d09e61a4952acd9296b98672ffd115f785b879b2fa2a66cba"
+    }
+  ],
+  "map_scene": {
+    "relative_path": "Bundles/maps/maps.bundle",
+    "bytes": 102756608,
+    "sha256": "8a800da7094cb9d0b88e5eb8fb4b320b7903ec7c5d35325146f4a69091cd9327"
+  },
+  "placement_guards": true
+}

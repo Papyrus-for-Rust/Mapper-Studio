@@ -15,6 +15,9 @@ LAND = BASE | {'Filter', 'ResourceFolder', 'Monuments', 'TargetCount',
                'DistanceDifferentType', 'NexusOnly'}
 PREFIX = 'assets/bundled/prefabs/autospawn/'
 CURRENT_LAND = LAND - (BASE - CURRENT_BASE)
+COASTAL_GUARD_LAND = CURRENT_LAND | {'BlendTopologyNot', 'SkipLandlockedOcean'}
+LAND_LAYOUTS = {'legacy': LAND, 'hierarchy': CURRENT_LAND,
+                'hierarchy-coastal-guard': COASTAL_GUARD_LAND}
 
 
 def integer(value, low, high):
@@ -91,15 +94,14 @@ def curve_data(value):
 def stage_data(identity, fields, object_id, order, hierarchy_active, *, layout='legacy'):
     if identity != ('Assembly-CSharp', '', 'PlaceMonuments'):
         raise ValueError('Unsupported land monument program identity')
-    layouts = {'legacy': LAND, 'hierarchy': CURRENT_LAND}
-    if layout not in layouts:
+    if layout not in LAND_LAYOUTS:
         raise ValueError('Unsupported monument stage activation layout')
-    if {k for k in fields if not k.startswith('m_')} != layouts[layout]:
+    if {k for k in fields if not k.startswith('m_')} != LAND_LAYOUTS[layout]:
         raise ValueError('Unknown land monument program fields')
     # Explicit-reference selectors need a separate GUID-resolution adapter.
     if fields['Monuments'] != []:
         raise ValueError('Explicit monument references need a selector adapter')
-    return dict(object_id=integer(object_id, 1, 2**63-1),
+    stage = dict(object_id=integer(object_id, 1, 2**63-1),
                 order=integer(order, 0, 65535),
                 mode=integer(fields['Mode'], -1, 3),
                 disabled=flag(fields['Disabled']) if layout == 'legacy' else None,
@@ -115,6 +117,10 @@ def stage_data(identity, fields, object_id, order, hierarchy_active, *, layout='
                 distance_same_type=integer(fields['DistanceSameType'], 0, 2),
                 distance_different_type=integer(fields['DistanceDifferentType'], 0, 2),
                 nexus_only=flag(fields['NexusOnly']))
+    if layout == 'hierarchy-coastal-guard':
+        stage.update(blend_topology_not=integer(fields['BlendTopologyNot'], -2**31, 2**31 - 1),
+                     skip_landlocked_ocean=flag(fields['SkipLandlockedOcean']))
+    return stage
 
 
 def program_inventory(identity, fields, object_id, order, active):
@@ -147,7 +153,7 @@ def program_inventory(identity, fields, object_id, order, active):
 
 
 def collect(root, inventory=None, *, inventory_only=False, capture_fields=False, stage_layout='legacy'):
-    if stage_layout not in ('legacy', 'hierarchy'):
+    if stage_layout not in LAND_LAYOUTS:
         raise ValueError('Unsupported monument stage activation layout')
     from UnityPy.classes.PPtr import PPtr
     from lazy_unity_bundle import load

@@ -46,6 +46,7 @@ impl Profile {
                 self.id.as_str(),
                 "client-0f703d43-road-terrain-1" | "client-8dd4e235-road-terrain-1"
                     | "client-58f3263f-road-terrain-1"
+                    | "client-0a30b45d-road-terrain-1"
             )
             || [
                 self.road_paint_profile_sha256.as_str(),
@@ -78,7 +79,12 @@ impl Profile {
     }
     pub fn for_paint(paint: &road_paint_source::Profile) -> Result<Option<Self>, String> {
         let paint_sha256 = paint.sha256()?;
-        for raw in [DATA, CURRENT_DATA, include_str!("../../../compatibility/infrastructure/client-58f3263f-road-terrain.json")] {
+        for raw in [
+            DATA,
+            CURRENT_DATA,
+            include_str!("../../../compatibility/infrastructure/client-58f3263f-road-terrain.json"),
+            include_str!("../../../compatibility/infrastructure/client-0a30b45d-road-terrain.json"),
+        ] {
             let profile: Self = serde_json::from_str(raw).map_err(|e| e.to_string())?;
             profile.validate()?;
             if profile.road_paint_profile_sha256 != paint_sha256 {

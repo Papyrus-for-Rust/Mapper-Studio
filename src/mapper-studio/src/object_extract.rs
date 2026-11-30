@@ -16,12 +16,16 @@ const CURRENT_TOPOLOGY: &str = include_str!("../../../compatibility/topology/cli
 const PLACEMENT: &str = include_str!("../../../compatibility/road-objects/client-0f703d43.json");
 const CURRENT_PLACEMENT: &str =
     include_str!("../../../compatibility/road-objects/client-8dd4e235.json");
-const PROFILES: [(&str, &str); 3] = [
+const PROFILES: [(&str, &str); 4] = [
     (TOPOLOGY, PLACEMENT),
     (CURRENT_TOPOLOGY, CURRENT_PLACEMENT),
     (
         include_str!("../../../compatibility/topology/client-58f3263f.json"),
         include_str!("../../../compatibility/road-objects/client-58f3263f.json"),
+    ),
+    (
+        include_str!("../../../compatibility/topology/client-0a30b45d.json"),
+        include_str!("../../../compatibility/road-objects/client-0a30b45d.json"),
     ),
 ];
 fn placement_profile(parent: &infrastructure::Source) -> Result<&'static str, String> {

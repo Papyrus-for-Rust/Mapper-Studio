@@ -89,6 +89,7 @@ pub struct Candidate {
     pub ocean: papyrus_terrain::ocean::Ocean,
     pub report: Value,
     pub mesh_geometry: Option<crate::rail_mesh_stage::Output>,
+    pub(crate) joins: Vec<papyrus_terrain::rail_bed_fit::Join>,
 }
 struct ReservationRun<'a> {
     policy: &'a papyrus_terrain::rail_reservations::Policy,
@@ -903,6 +904,7 @@ fn build_inner(
         ocean,
         report,
         mesh_geometry,
+        joins,
     }))
 }
 pub fn publish(
@@ -1339,6 +1341,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         let mut candidate = Candidate {
+            joins: Vec::new(),
             reservations: None,
             gameplay_height: None,
             output: rail_bed::Output {

@@ -115,6 +115,8 @@ pub struct Pending {
     meshes: Arc<rail_mesh_source::Source>,
     mesh_settings: rail_mesh_stage::Settings,
     height_work: usize,
+    joins: Vec<papyrus_terrain::rail_bed_fit::Join>,
+    maximum_grade: f32,
 }
 pub(crate) enum Rejection {
     Message(String),
@@ -184,7 +186,7 @@ pub fn before_roads(project: &Project) -> bool {
 }
 /// Source gates shared by saved binding and preparation verification.
 pub fn check_source(source: &rail_source::Source, size: u32) -> Result<(), String> {
-    for kind in [
+    let required = [
         rail_source::Kind::GenerateRailRing,
         rail_source::Kind::GenerateRailLayout,
         rail_source::Kind::GenerateRailBranching,
@@ -193,7 +195,9 @@ pub fn check_source(source: &rail_source::Source, size: u32) -> Result<(), Strin
         rail_source::Kind::GenerateRailTopology,
         rail_source::Kind::GenerateRailTexture,
         rail_source::Kind::GenerateRailMeshes,
-    ] {
+    ];
+    let lift = source.profile.late_clearance.then_some(rail_source::Kind::GenerateRailLift);
+    for kind in required.into_iter().chain(lift) {
         let stage = source
             .stages
             .iter()
@@ -206,6 +210,11 @@ pub fn check_source(source: &rail_source::Source, size: u32) -> Result<(), Strin
         } else {
             size
         };
+        if kind == rail_source::Kind::GenerateRailLift
+            && (!stage.component_enabled || !stage.hierarchy_active)
+        {
+            return Err("Rail clearance stage is inactive in the selected installation".into());
+        }
         if let Some(reason) = source.skip(stage, gate_size, false, true) {
             let size_detail = stage
                 .minimum_world_size
@@ -759,6 +768,8 @@ fn finish_ring(
         meshes: meshes.clone(),
         mesh_settings: *mesh_settings,
         height_work: *height_work,
+        joins: candidate.joins,
+        maximum_grade: settings.bed.grade_fit.as_ref().ok_or("Rail bed grade fit is missing")?.maximum_grade,
     }))
 }
 pub fn finish(
@@ -798,6 +809,19 @@ pub fn finish(
         }
     }
     let shape = pending.source.profile.bed_shape()?;
+    if pending.source.profile.late_clearance {
+        let Some(adjusted) = papyrus_terrain::rail_bed_fit::lift::adjust(
+            &mut scene.tracks,
+            &pending.joins,
+            &maps.layers,
+            &maps.alpha,
+            shape.preserve_topology | shape.river | shape.bank,
+            shape.terrain_offset,
+            pending.maximum_grade,
+            &cancelled,
+        )? else { return Ok(false) };
+        scene.report["late_rail_clearance"] = json!({"adjusted_controls":adjusted});
+    }
     let policy = papyrus_terrain::rail_corridor::Policy {
         half_width: f64::from(shape.width) * 0.5,
         terrain_offset: f64::from(shape.terrain_offset),

@@ -5,10 +5,11 @@ use serde::Deserialize;
 
 pub(crate) const MAXIMUM_WORK: usize = 192_000_000;
 
-const PROFILES: [&str; 3] = [
+const PROFILES: [&str; 4] = [
     include_str!("../../../compatibility/topology/client-0f703d43-cliff.json"),
     include_str!("../../../compatibility/topology/client-8dd4e235-cliff.json"),
     include_str!("../../../compatibility/topology/client-58f3263f-cliff.json"),
+    include_str!("../../../compatibility/topology/client-0a30b45d-cliff.json"),
 ];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +17,9 @@ struct Profile {
     format: String,
     schema: u32,
     native_sha256: String,
+    /// Source build for the inspected reference kernels when reused on compatible stages.
+    #[serde(default)]
+    policy_reference_native_sha256: Option<String>,
     code_sources: Vec<SourceFile>,
     map_scene: SourceFile,
     process_sha256: String,
@@ -38,6 +42,7 @@ fn selected(native: &str) -> Result<Option<Profile>, String> {
         if profile.format != "papyrus-final-cliff-topology-profile"
             || profile.schema != 1
             || !hash(&profile.native_sha256)
+            || profile.policy_reference_native_sha256.as_deref().is_some_and(|reference| !hash(reference))
             || !hash(&profile.process_sha256)
             || !hash(&profile.classification_sha256)
             || !hash(&profile.dilation_sha256)

@@ -6,6 +6,7 @@ use crate::{
     rail_grade_fit::{self, Edge, Node, Settings},
 };
 use serde::Serialize;
+pub mod lift;
 mod support;
 use support::Support;
 pub const VERSION: &str = "papyrus-connected-rail-bed-fit-3";

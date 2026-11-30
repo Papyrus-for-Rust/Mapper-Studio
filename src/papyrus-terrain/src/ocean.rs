@@ -59,6 +59,16 @@ pub struct Mask {
     pub resolution: usize,
     pub classification: Vec<u8>,
 }
+impl Mask {
+    pub fn connected_at(&self, point: [f32; 2], size: u32) -> bool {
+        let uv = point.map(|value| value / size as f32 + 0.5);
+        if self.resolution == 0 || uv.iter().any(|value| !(0. ..=1.).contains(value)) {
+            return false;
+        }
+        let [x, z] = uv.map(|value| (value * (self.resolution - 1) as f32).round() as usize);
+        self.classification.get(z * self.resolution + x) == Some(&OCEAN)
+    }
+}
 /// Classify exactly the height samples used by final ocean reconstruction,
 /// without allocating topology or local-water rasters.
 pub fn classify_height(
@@ -440,6 +450,10 @@ mod tests {
             32
         );
         assert_eq!(mask.classification[10 * 32 + 10], ENCLOSED);
+        assert!(mask.connected_at([-500., 0.], 1000));
+        let basin = (10. / 31. - 0.5) * 1000.;
+        assert!(!mask.connected_at([basin, basin], 1000));
+        assert!(!mask.connected_at([-501., 0.], 1000));
     }
     #[test]
     fn ocean_is_boundary_connected_preserves_source_and_other_flags() {

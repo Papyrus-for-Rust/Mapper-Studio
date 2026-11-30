@@ -10,10 +10,11 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
 
 pub const VERSION: &str = "papyrus-installation-erosion-1";
-const PROFILES: [&str; 3] = [
+const PROFILES: [&str; 4] = [
     include_str!("../../../compatibility/erosion/client-0f703d43.json"),
     include_str!("../../../compatibility/erosion/client-8dd4e235.json"),
     include_str!("../../../compatibility/erosion/client-58f3263f.json"),
+    include_str!("../../../compatibility/erosion/client-0a30b45d.json"),
 ];
 
 #[derive(Deserialize)]
@@ -84,6 +85,9 @@ struct Profile {
     format: String,
     schema: u32,
     native_sha256: String,
+    /// Source build for the inspected reference kernels when reused on compatible stages.
+    #[serde(default)]
+    policy_reference_native_sha256: Option<String>,
     code_sources: Vec<SourceFile>,
     map_scene: SourceFile,
     realm_mask: i32,
@@ -119,6 +123,7 @@ impl Profile {
         if profile.format != "papyrus-installation-erosion-profile"
             || profile.schema != 1
             || !hash(&profile.native_sha256)
+            || profile.policy_reference_native_sha256.as_deref().is_some_and(|reference| !hash(reference))
             || !matches!(profile.realm_mask, 1 | 2)
             || profile.code_sources.len() != 2
             || profile.code_sources[0].relative_path != "GameAssembly.dll"

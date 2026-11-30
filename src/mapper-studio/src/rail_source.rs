@@ -22,6 +22,7 @@ pub enum Kind {
     GenerateRailTerrain,
     GenerateRailTopology,
     GenerateRailTexture,
+    GenerateRailLift,
     GenerateRailMeshes,
     CollateTrainTracks,
 }
@@ -95,6 +96,8 @@ pub struct Profile {
     pub siding: Option<papyrus_terrain::rail_siding::Policy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reservations: Option<papyrus_terrain::rail_reservations::Policy>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late_clearance: bool,
     cached_stages: Vec<Kind>,
     train_spline_offset: f32,
 }
@@ -374,6 +377,12 @@ impl Source {
                     return Err("Invalid unresolved rail resource handle".into());
                 }
             }
+        }
+        let lift = doc.stages.iter().position(|stage| stage.kind == Kind::GenerateRailLift);
+        if lift.is_some() != doc.profile.late_clearance
+            || lift.is_some_and(|i| doc.stages.get(i + 1).map(|s| s.kind) != Some(Kind::GenerateRailMeshes))
+        {
+            return Err("Rail clearance stage differs from the selected profile or stage order".into());
         }
         doc.sha256 = format!("{:x}", Sha256::digest(raw));
         Ok(doc)

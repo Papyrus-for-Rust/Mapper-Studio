@@ -1,0 +1,82 @@
+{
+  "format": "papyrus-road-cost-profile",
+  "schema": 1,
+  "id": "client-0a30b45d-road-reservations-4",
+  "engine": "papyrus-road-costmap-1",
+  "infrastructure_sha256": "78a1d9657e2e38d669fef1f85559e4107e4241298f253c2927e7f5f53604b3c3",
+  "sources": [
+    {
+      "relative_path": "RustClient_Data/Plugins/x86_64/RustNative.dll",
+      "sha256": "0a30b45d91fb1b21419477cdb496060d1229f0b31760cd8da4548a9b48f12914",
+      "bytes": 1753936
+    },
+    {
+      "relative_path": "Bundles/AssetSceneManifest.json",
+      "sha256": "8877a12d81c7d1ec49812b34da37588054b17476e39f1dbdb5f39607ef9ce47e",
+      "bytes": 1423772
+    },
+    {
+      "relative_path": "Bundles/shared/assetscenes.bundle",
+      "sha256": "90c35e5a473f5f663ecad4786e36ae05f350e56483b0135910f0908de99e1817",
+      "bytes": 919439040
+    },
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 323553104,
+      "sha256": "83e7031444e2c7e14814a506d83aecbe6a11f53d1469aeb4f506d06cffd594c3"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 68319420,
+      "sha256": "d9e6f7efb05b3a2d09e61a4952acd9296b98672ffd115f785b879b2fa2a66cba"
+    },
+    {
+      "relative_path": "Bundles/maps/maps.bundle",
+      "bytes": 102756608,
+      "sha256": "8a800da7094cb9d0b88e5eb8fb4b320b7903ec7c5d35325146f4a69091cd9327"
+    }
+  ],
+  "maximum_work": 128000000,
+  "policy": {
+    "near_radius": 5.0,
+    "clearance_radius": 15.0,
+    "maximum_slope": 20.0,
+    "blocked_topology": 196996,
+    "clearance_topology": 10487296,
+    "water_topology": 49152,
+    "cliff_topology": 2,
+    "expensive_cost": 5000,
+    "normal_base": 1,
+    "noise_min": 100,
+    "noise_max_exclusive": 200,
+    "slope_scale": 10.0,
+    "sampling": "papyrus-road-native-sampling-1"
+  },
+  "joins": {
+    "engine": "papyrus-road-ring-reuse-4",
+    "maximum_work": 8000000,
+    "maximum_points": 65536,
+    "source_grid_spacing": 7.5,
+    "bridge_radius_cells": 15,
+    "trim_radius_cells": 1,
+    "directional_penalty": 10000,
+    "directional_radius_cells": 1,
+    "fit_heights_in_search": true,
+    "river_water": {
+      "engine": "papyrus-road-river-clearance-1",
+      "topology": 49152,
+      "clearance": 2.0
+    }
+  },
+  "path_reservations": {
+    "engine": "papyrus-road-placement-sweep-1",
+    "width": 20.0,
+    "sample_spacing": 1.0,
+    "terrain_origin_y": -500.0,
+    "terrain_height": 1000.0,
+    "spline": true,
+    "maximum_work": 128000000,
+    "main_road_width": 24.0
+  },
+  "coastal_entrances": "papyrus-coastal-road-entrances-4"
+}

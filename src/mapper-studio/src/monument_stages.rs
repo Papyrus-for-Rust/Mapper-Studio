@@ -15,6 +15,7 @@ use std::{
 const LIMIT: u64 = 4 * 1024 * 1024;
 const ADAPTER: &str = "papyrus-monument-scene-programs-1";
 pub const HIERARCHY_VERSION: &str = "papyrus-monument-stage-filter-2";
+const PLACEMENT_GUARDS_VERSION: &str = "papyrus-monument-stage-filter-3";
 struct CodeProfile {
     raw: &'static str,
     topology: &'static str,
@@ -23,7 +24,7 @@ struct CodeProfile {
     engine: &'static str,
     realm_mask: i32,
 }
-static CODE_PROFILES: [CodeProfile; 3] = [
+static CODE_PROFILES: [CodeProfile; 4] = [
     CodeProfile {
         raw: metadata_runtime::MONUMENT_STAGE_CODE_PROFILE,
         topology: include_str!("../../../compatibility/topology/client-0f703d43.json"),
@@ -46,6 +47,14 @@ static CODE_PROFILES: [CodeProfile; 3] = [
         schema: 2,
         adapter: "papyrus-monument-scene-programs-2",
         engine: HIERARCHY_VERSION,
+        realm_mask: 1,
+    },
+    CodeProfile {
+        raw: include_str!("../../../compatibility/monuments/client-0a30b45d-stages.json"),
+        topology: include_str!("../../../compatibility/topology/client-0a30b45d.json"),
+        schema: 3,
+        adapter: "papyrus-monument-scene-programs-3",
+        engine: PLACEMENT_GUARDS_VERSION,
         realm_mask: 1,
     },
 ];
@@ -73,7 +82,7 @@ fn select_profile(
 /// The current WorldSetup hierarchy gate is shared by all generation stages.
 pub(crate) fn hierarchy_code_profile(catalog: &Catalog) -> Result<Option<&'static str>, String> {
     Ok(select_profile(catalog)?
-        .filter(|(profile, _)| profile.schema == 2)
+        .filter(|(profile, _)| profile.schema >= 2)
         .map(|(profile, _)| profile.raw))
 }
 pub(crate) fn capture_code_profile(catalog: &Catalog) -> Result<Option<&'static str>, String> {
@@ -102,7 +111,7 @@ impl Binding {
     pub fn validate(&self) -> Result<(), String> {
         if !matches!(
             self.engine.as_str(),
-            monument_stage::VERSION | HIERARCHY_VERSION
+            monument_stage::VERSION | HIERARCHY_VERSION | PLACEMENT_GUARDS_VERSION
         ) || !hash(&self.source_sha256)
         {
             return Err("Unsupported monument stage binding".into());
@@ -143,6 +152,10 @@ struct Stage {
     minimum_distance_different_type: u32,
     distance_same_type: u8,
     distance_different_type: u8,
+    #[serde(default)]
+    blend_topology_not: Option<i32>,
+    #[serde(default)]
+    skip_landlocked_ocean: Option<bool>,
 }
 impl Stage {
     fn program(&self) -> Program {
@@ -489,8 +502,13 @@ impl Source {
         let mut ids = BTreeSet::new();
         let mut orders = BTreeSet::new();
         for stage in &doc.stages {
-            if stage.disabled.is_none() != (policy.schema == 2) {
+            if stage.disabled.is_none() != (policy.schema >= 2) {
                 return Err("Monument activation fields differ from the source adapter".into());
+            }
+            if stage.blend_topology_not.is_some() != (policy.schema == 3)
+                || stage.skip_landlocked_ocean.is_some() != (policy.schema == 3)
+            {
+                return Err("Monument placement guards differ from the source adapter".into());
             }
             stage.program().validate()?;
             if stage.object_id <= 0
@@ -651,7 +669,7 @@ impl Source {
         }
         Ok(source)
     }
-    pub fn anchor_filter(&self, path: &str) -> Option<&papyrus_terrain::spawn::Filter> {
+    fn stage_for_prefab(&self, path: &str) -> Option<&Stage> {
         let ids = self.doc.prefab_stage_matches.get(path)?;
         if ids.len() != 1 {
             return None;
@@ -660,7 +678,17 @@ impl Source {
             .stages
             .iter()
             .find(|s| s.object_id == ids[0])
-            .map(|s| &s.filter)
+    }
+    pub fn anchor_filter(&self, path: &str) -> Option<&papyrus_terrain::spawn::Filter> {
+        self.stage_for_prefab(path).map(|stage| &stage.filter)
+    }
+    pub(crate) fn placement_guards(&self, path: &str) -> (i32, bool) {
+        self.stage_for_prefab(path).map_or((0, false), |stage| {
+            (
+                stage.blend_topology_not.unwrap_or(0),
+                stage.skip_landlocked_ocean.unwrap_or(false),
+            )
+        })
     }
     /// Ocean-only stages place on the seafloor unless their root decorators
     /// move them to the water surface. Keep the authored stage gate in charge.
@@ -851,7 +879,7 @@ mod tests {
             assert_eq!(capture_code_profile(&catalog).unwrap(), Some(spec.raw));
             assert_eq!(
                 hierarchy_code_profile(&catalog).unwrap(),
-                (spec.schema == 2).then_some(spec.raw)
+                (spec.schema >= 2).then_some(spec.raw)
             );
             let topology: serde_json::Value = serde_json::from_str(spec.topology).unwrap();
             assert_eq!(topology["native_sha256"], value["native_sha256"]);

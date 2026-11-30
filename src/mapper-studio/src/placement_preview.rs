@@ -617,6 +617,7 @@ fn solve_native_inner(
     } else {
         None
     };
+    let stage_source = source_rules.as_ref().and_then(|source| source.stage_source.as_ref());
     let coastal_profile = source_rules
         .as_ref()
         .and_then(|s| s.coastal_profile.as_ref());
@@ -661,6 +662,8 @@ fn solve_native_inner(
     crate::composition::record_timing(&mut timing, "base_navigation_and_assets");
     let eligibility_allowance = 64_000_000_usize.saturating_sub(land_access.as_ref().map_or(0, |a| a.work));
     let mut eligibility_work = std::collections::HashMap::<u64, usize>::new();
+    let mut blend_work = std::collections::HashMap::<u64, usize>::new();
+    let mut connected_ocean = None;
     let eligible = project
         .targets
         .iter()
@@ -826,7 +829,9 @@ fn solve_native_inner(
                 {
                     return Ok(check);
                 }
-                if let Some(stages) = source_rules.as_ref().and_then(|s| s.stage_source.as_ref()) {
+                let (protected_blend, needs_connected_ocean) =
+                    stage_source.map_or((0, false), |stages| stages.placement_guards(path));
+                if let Some(stages) = stage_source {
                     match stages.evaluate(
                         layers,
                         path,
@@ -1057,6 +1062,21 @@ fn solve_native_inner(
                         ));
                     }
                 }
+                if needs_connected_ocean {
+                    if connected_ocean.is_none() {
+                        connected_ocean = papyrus_terrain::ocean::classify_height(
+                            &layers.height, layers.height_resolution, layers.surface_resolution, &cancelled,
+                        )?;
+                    }
+                    let Some(ocean) = connected_ocean.as_ref() else {
+                        return Ok(CandidateCheck::Cancelled);
+                    };
+                    if !ocean.connected_at([x, z], layers.size) {
+                        return Ok(CandidateCheck::Rejected(
+                            "Monument requires water connected to the ocean".into(),
+                        ));
+                    }
+                }
                 if let Some((attributes, profile)) = coastal
                     && let Err(error) = crate::coastal_placement::checks(
                         layers,
@@ -1160,6 +1180,26 @@ fn solve_native_inner(
                         project.composition_engine.as_deref(),
                     )
                 });
+                if protected_blend != 0 && let Some(stamp) = &stamp {
+                    use papyrus_terrain::monument_composition::{BlendCheck, check_blend_topology};
+                    match check_blend_topology(
+                        layers,
+                        stamp,
+                        protected_blend,
+                        blend_work.entry(target.id).or_default(),
+                        64_000_000 / eligible as usize,
+                        &cancelled,
+                    )? {
+                        BlendCheck::Clear => {}
+                        BlendCheck::Overlap => return Ok(CandidateCheck::Rejected(
+                            "Monument blend overlaps protected terrain topology".into(),
+                        )),
+                        BlendCheck::Budget => return Ok(CandidateCheck::TargetExhausted(
+                            "Monument blend topology sampling allowance reached".into(),
+                        )),
+                        BlendCheck::Cancelled => return Ok(CandidateCheck::Cancelled),
+                    }
+                }
                 if stamp.as_ref().is_some_and(|stamp| stamp.height.is_none())
                     && !project
                         .monument_rules

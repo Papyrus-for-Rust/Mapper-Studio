@@ -86,6 +86,11 @@ def main():
     profile_raw = bounded(args.code_profile, 1024**2)
     catalog, profile = json.loads(catalog_raw), json.loads(profile_raw)
     layout = stage_layout(profile)
+    guards = profile.get('placement_guards', False)
+    if type(guards) is not bool or (guards and layout != 'hierarchy'):
+        raise ValueError('Invalid monument placement guard setting')
+    if guards:
+        layout = 'hierarchy-coastal-guard'
     sources = capture_sources(args.rust_root, profile)
     if catalog.get('format') != 'papyrus-prefab-catalog' or catalog.get('sources') != sources[:3]:
         raise ValueError('Monument catalog differs from selected installation')
@@ -111,6 +116,8 @@ def main():
                     full_stage_execution_validated=False)
     if layout == 'hierarchy':
         document.update(schema=2, adapter='papyrus-monument-scene-programs-2')
+    elif layout == 'hierarchy-coastal-guard':
+        document.update(schema=3, adapter='papyrus-monument-scene-programs-3')
     raw = json.dumps(document, indent=2, sort_keys=True, allow_nan=False).encode()
     if len(raw) > LIMIT:
         raise ValueError('Monument program source exceeds 4 MiB')

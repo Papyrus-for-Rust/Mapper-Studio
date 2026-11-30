@@ -1,0 +1,23 @@
+{
+  "format": "papyrus-road-enum-profile",
+  "schema": 1,
+  "id": "client-83e70314-road-enums-1",
+  "metadata_version": 39,
+  "sources": [
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 323553104,
+      "sha256": "83e7031444e2c7e14814a506d83aecbe6a11f53d1469aeb4f506d06cffd594c3"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 68319420,
+      "sha256": "d9e6f7efb05b3a2d09e61a4952acd9296b98672ffd115f785b879b2fa2a66cba"
+    }
+  ],
+  "reference_sha256": "59bafba6587cbdb7bd6792942168cba08eae6d68c235f640cc812b3fa4a42047",
+  "roadside": 7,
+  "paved": 0,
+  "trail": 2,
+  "power": 1
+}

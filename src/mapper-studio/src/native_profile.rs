@@ -159,6 +159,8 @@ pub(crate) fn legacy_profile(source: &Installation) -> Option<&'static Profile> 
                 include_str!("../../../compatibility/native/client-8dd4e235.json"),
                 include_str!("../../../compatibility/native/client-58f3263f.json"),
                 include_str!("../../../compatibility/native/client-b12f0738.json"),
+                include_str!("../../../compatibility/native/client-3d4312c9.json"),
+                include_str!("../../../compatibility/native/client-0a30b45d.json"),
             ]
             .into_iter()
             .filter_map(|text| serde_json::from_str(text).ok())
@@ -207,6 +209,14 @@ mod tests {
             (
                 "b12f07380464b9832842f136659ce0bbef31697f796217e4890dc13defe1472d",
                 "client-b12f0738-preview-1",
+            ),
+            (
+                "3d4312c911282383ba6deb58cacfbffff1542ab7cfd523a9e3318aa87458ca39",
+                "client-3d4312c9-preview-1",
+            ),
+            (
+                "0a30b45d91fb1b21419477cdb496060d1229f0b31760cd8da4548a9b48f12914",
+                "client-0a30b45d-preview-1",
             ),
         ] {
             let (mut source, _) = fixture();

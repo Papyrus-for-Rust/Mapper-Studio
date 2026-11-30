@@ -103,22 +103,18 @@ impl Recipe {
                 &local.join("papyrus-prefab-cache"),
                 &self.catalog_sha256,
             )?)?,
-            infrastructure: read(
-                &crate::client_cache::pinned_document(
-                    &local,
-                    "papyrus-infrastructure-cache",
-                    &self.infrastructure_sha256,
-                    "infrastructure.json",
-                )?,
-            )?,
-            objects: read(
-                &crate::client_cache::pinned_document(
-                    &local,
-                    "papyrus-river-object-cache",
-                    &self.source_sha256,
-                    "objects.json",
-                )?,
-            )?,
+            infrastructure: read(&crate::client_cache::pinned_document(
+                &local,
+                "papyrus-infrastructure-cache",
+                &self.infrastructure_sha256,
+                "infrastructure.json",
+            )?)?,
+            objects: read(&crate::client_cache::pinned_document(
+                &local,
+                "papyrus-river-object-cache",
+                &self.source_sha256,
+                "objects.json",
+            )?)?,
         };
         let mut recipe = self.clone();
         recipe.documents = Some(documents);
@@ -130,7 +126,7 @@ impl Recipe {
         root: &Path,
         installation: &Installation,
         cancel: &impl Fn() -> bool,
-    ) -> Result<Source, String> {
+    ) -> Result<(Source, infrastructure::Source), String> {
         self.validate()?;
         let local = crate::storage::local_data()?;
         let catalog = if let Some(documents) = &self.documents {
@@ -184,7 +180,7 @@ impl Recipe {
         if source.sha256 != self.source_sha256 || source.path_family != PathFamily::River {
             return Err("River object source changed".into());
         }
-        Ok(source)
+        Ok((source, parent))
     }
 }
 
@@ -210,10 +206,9 @@ struct Topology {
 fn topology_independent(filter: &Filter) -> bool {
     filter.topology_any == -1 && filter.topology_all == 0 && filter.topology_not == 0
 }
-fn effects(source: &Source) -> Result<BTreeMap<String, terrain::Prepared>, String> {
-    // These reviewed river templates only write topology. Their path rules have
-    // no topology dependency, so ordered effects can follow fitting without
-    // changing any later admission. Reject new semantics until modeled.
+fn check_attachment_semantics(source: &Source) -> Result<(), String> {
+    // Fitting happens before effects, so later admission must not depend on
+    // topology written by earlier attachments.
     for stage in &source.stages {
         if stage
             .start
@@ -230,7 +225,6 @@ fn effects(source: &Source) -> Result<BTreeMap<String, terrain::Prepared>, Strin
         .environments
         .as_ref()
         .ok_or("Missing river environment roster")?;
-    let mut prepared = BTreeMap::new();
     for (path, prefab) in &source.prefabs {
         let environment = environments
             .get(path)
@@ -247,6 +241,16 @@ fn effects(source: &Source) -> Result<BTreeMap<String, terrain::Prepared>, Strin
                 "River prefab requires environment registration: {path}"
             ));
         }
+        if !prefab.issues.is_empty() {
+            return Err(format!("River prefab has unresolved components: {path}"));
+        }
+    }
+    Ok(())
+}
+
+fn effects(source: &Source) -> Result<BTreeMap<String, terrain::Prepared>, String> {
+    let mut prepared = BTreeMap::new();
+    for (path, prefab) in &source.prefabs {
         let mut compiled = Vec::new();
         for raw in &prefab.attributes {
             let attribute: Attribute = serde_json::from_value(raw.clone())
@@ -312,8 +316,14 @@ pub fn generate(
     if cancel() {
         return Ok(false);
     }
-    let source = source?;
-    let prepared = effects(&source)?;
+    let (source, parent) = source?;
+    check_attachment_semantics(&source)?;
+    let has_footprints = source.prefabs.values().any(|prefab| {
+        prefab
+            .attributes
+            .iter()
+            .any(|a| a["kind"] == "TerrainFootprint")
+    });
     let paths = world
         .paths
         .iter()
@@ -344,6 +354,58 @@ pub fn generate(
     if report.budget_exhausted || report.prefabs.values().any(|r| !r.unsupported.is_empty()) {
         return Err("River object placement is incomplete".into());
     }
+    let fitting = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    if has_footprints {
+        // New river sources supply the same closed footprint used by scenery
+        // and roadside objects. Apply it with the shared bounded terrain pass.
+        let Some(output) = crate::road_object_effects::apply(
+            layers, &alpha, &source, &parent, &report, 24., &cancel,
+        )?
+        else {
+            return Ok(false);
+        };
+        let instances = output
+            .report
+            .accepted_fit_indices
+            .iter()
+            .map(|&index| {
+                let pose = &report.provisional_poses[index];
+                Object {
+                    river: pose.road,
+                    prefab: pose.prefab.clone(),
+                    position: pose.transform.position,
+                    rotation: pose.transform.rotation,
+                    scale: pose.transform.scale,
+                }
+            })
+            .collect::<Vec<_>>();
+        if cancel() {
+            return Ok(false);
+        }
+        layers.height = output.height;
+        layers.topology = output.topology;
+        layers.splat = output.splat;
+        world.objects = Some(Objects {
+            source_sha256: binding.source_sha256.clone(),
+            seed: key.seed,
+            terrain: terrain::Report {
+                instances: instances.len(),
+                height_writes: output.report.transaction.height_writes,
+                topology_writes: output
+                    .report
+                    .transaction
+                    .topology
+                    .as_ref()
+                    .map_or(0, |r| r.changed_cells),
+                work: output.report.transaction.sample_visits,
+                ..Default::default()
+            },
+            instances,
+            fitting,
+        });
+        return Ok(true);
+    }
+    let prepared = effects(&source)?;
     let mut objects = Vec::with_capacity(report.provisional_poses.len());
     let mut instances = Vec::with_capacity(report.provisional_poses.len());
     for pose in &report.provisional_poses {
@@ -368,7 +430,6 @@ pub fn generate(
             scale: pose.transform.scale,
         });
     }
-    let fitting = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     let edit = terrain::prepare(layers, &instances, 64_000_000, &cancel);
     if cancel() {
         return Ok(false);

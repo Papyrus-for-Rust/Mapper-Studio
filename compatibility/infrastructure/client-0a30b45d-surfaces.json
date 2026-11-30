@@ -1,0 +1,43 @@
+{
+  "native_sha256": "0a30b45d91fb1b21419477cdb496060d1229f0b31760cd8da4548a9b48f12914",
+  "scene_sha256": "90c35e5a473f5f663ecad4786e36ae05f350e56483b0135910f0908de99e1817",
+  "code_sources": [
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 323553104,
+      "sha256": "83e7031444e2c7e14814a506d83aecbe6a11f53d1469aeb4f506d06cffd594c3"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 68319420,
+      "sha256": "d9e6f7efb05b3a2d09e61a4952acd9296b98672ffd115f785b879b2fa2a66cba"
+    }
+  ],
+  "map_scene": {
+    "relative_path": "Bundles/maps/maps.bundle",
+    "bytes": 102756608,
+    "sha256": "8a800da7094cb9d0b88e5eb8fb4b320b7903ec7c5d35325146f4a69091cd9327"
+  },
+  "format": "papyrus-road-surface-profile",
+  "schema": 1,
+  "id": "client-0a30b45d-road-surface-1",
+  "policy": {
+    "engine": "papyrus-road-surface-1",
+    "chunk_repetitions": 5,
+    "maximum_hierarchy_exclusive": 2,
+    "spline": true,
+    "snap_to_terrain": true,
+    "snap_open_endpoints": true,
+    "normal_smoothing": 0.0,
+    "random_scale": 0.75,
+    "mesh_offset": 0.0,
+    "noise_export": "snoise1_32",
+    "noise_frequency": 0.005,
+    "noise_unsigned_scale": 0.5,
+    "noise_unsigned_bias": 1.0,
+    "scale_width_with_length": false,
+    "top_aligned": false,
+    "round_vertices": 0
+  },
+  "stage_layout": "mode-description"
+}
