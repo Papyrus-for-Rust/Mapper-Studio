@@ -370,7 +370,7 @@ impl SourcePanel {
             self.watch_probe = Some(receiver);
         }
     }
-    fn keep_saved_source(&mut self, project: &Project, ctx: &egui::Context) {
+    pub(super) fn keep_saved_source(&mut self, project: &Project, ctx: &egui::Context) {
         let Some(pending) = self.pending.take() else { return };
         if let Some(root) = self.bound_root(project) {
             if let Some(watch) = &mut self.watch
@@ -743,6 +743,44 @@ mod tests {
         });
         assert_eq!(result.unwrap_err(), "Rust files changed during preparation. Recheck source.");
     }
+    #[test]
+    fn done_closes_settings_with_an_unconfirmed_installation_switch() {
+        let ctx = egui::Context::default();
+        crate::workbench_style::install(&ctx);
+        let mut app = crate::tests::fixture(&ctx);
+        app.project.installation = Some(identity('a'));
+        let before = app.project.clone();
+        app.source = completed(&before, identity('b'), false);
+        app.source.poll(&mut app.project);
+        assert!(app.source.has_pending_source());
+        let render = |app: &mut crate::Studio, events| {
+            let mut frame = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 620.))),
+                focused: true, events, ..Default::default()
+            }, |_| app.settings_window(&ctx));
+            frame.textures_delta.clear();
+            frame
+        };
+        render(&mut app, vec![]);
+        let frame = render(&mut app, vec![]);
+        let done = frame.shapes.iter().find_map(|item| match &item.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Done" => {
+                Some(text.pos + text.galley.size() * 0.5)
+            }
+            _ => None,
+        }).unwrap();
+        for pressed in [true, false] {
+            render(&mut app, vec![egui::Event::PointerMoved(done), egui::Event::PointerButton {
+                pos: done, pressed, button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        render(&mut app, vec![]);
+        assert!(!app.settings_open);
+        assert!(!app.source.has_pending_source());
+        assert_eq!(app.project, before);
+    }
+
     #[test]
     fn changed_source_requires_explicit_replacement_and_matching_rebind_is_clean() {
         let mut p = Project {

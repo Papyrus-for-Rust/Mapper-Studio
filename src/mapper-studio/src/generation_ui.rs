@@ -1748,7 +1748,12 @@ impl Studio {
     fn generation_blocker(&mut self, ui: &mut egui::Ui, blocker: &GenerationBlocker) {
         match blocker {
             GenerationBlocker::MatchingInstallation | GenerationBlocker::UnsupportedNativeProfile(_) => {
-                if ui.button("Rust installations…").on_hover_text(blocker.message()).clicked() {
+                let label = if matches!(blocker, GenerationBlocker::UnsupportedNativeProfile(_)) {
+                    "Native profile required"
+                } else {
+                    "Rust installations…"
+                };
+                if ui.button(label).on_hover_text(blocker.message()).clicked() {
                     self.open_installation_settings();
                 }
             }
@@ -1854,38 +1859,37 @@ impl Studio {
         let run_blocker = self.run_blocker();
         let can_run = can_queue && run_blocker.is_none();
         let run_blue = enabled && run_blocker.is_none();
+        let compact = width < 158.;
         let left = egui::CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 };
         let right = egui::CornerRadius { nw: 0, sw: 0, ne: RADIUS, se: RADIUS };
         let (queue, run, batch) = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.;
-            let gap = 6_f32.min(width * 0.05);
-            let queue_width = (width - gap) * 0.38;
+            let gap = if compact { 0. } else { 6. };
+            let queue_width = if compact { 0. } else { (width - gap) * 0.38 };
             let batch_width = 32_f32.min(width * 0.17);
             let run_width = (width - queue_width - gap - batch_width).max(0.);
-            let queue = ui.add_enabled(
-                can_queue,
-                egui::Button::new("Queue")
-                    .min_size(egui::vec2(queue_width, HEIGHT))
-                    .corner_radius(RADIUS)
-                    .truncate(),
-            );
-            ui.add_space(gap);
+            let queue = (!compact).then(|| {
+                let response = ui.add_enabled(
+                    can_queue,
+                    egui::Button::new("Queue")
+                        .min_size(egui::vec2(queue_width, HEIGHT))
+                        .corner_radius(RADIUS)
+                        .truncate(),
+                );
+                ui.add_space(gap);
+                response
+            });
             let background = ui.painter().add(egui::Shape::Noop);
-            let muted_light = !run_blue && !ui.visuals().dark_mode;
-            let label_color = if muted_light { ui.visuals().weak_text_color() } else { Color32::WHITE };
+            let label_color = if run_blue { Color32::WHITE } else { ui.visuals().text_color() };
             let run_button = egui::Button::new(egui::RichText::new("Generate").strong().color(label_color))
                 .min_size(egui::vec2(run_width, HEIGHT))
                 .truncate()
                 .frame(!run_blue)
                 .corner_radius(left);
-            let run = if muted_light {
-                ui.scope(|ui| {
-                    ui.visuals_mut().disabled_alpha = 1.;
-                    ui.add_enabled(can_run, run_button)
-                }).inner
-            } else {
+            let run = ui.scope(|ui| {
+                ui.visuals_mut().disabled_alpha = 1.;
                 ui.add_enabled(can_run, run_button)
-            };
+            }).inner;
             let batch = ui.add_enabled(
                 batch_enabled,
                 egui::Button::new("")
@@ -1934,11 +1938,13 @@ impl Studio {
                 help
             }
         };
-        let queue = queue.on_hover_text(action_hint("Add one map to the end of the queue."));
+        let queue = queue.map(|queue| queue.on_hover_text(action_hint("Add one map to the end of the queue.")));
         let run = run.on_hover_text(action_hint("Start one map immediately."));
         let batch = batch.on_hover_text("Batch generation");
         if let Some(blocker) = blocker {
-            queue.clone().on_disabled_hover_text(blocker.message());
+            if let Some(queue) = &queue {
+                queue.clone().on_disabled_hover_text(blocker.message());
+            }
             if !batch_enabled {
                 batch.clone().on_disabled_hover_text(blocker.message());
             }
@@ -1946,7 +1952,7 @@ impl Studio {
         if let Some(reason) = blocker.map(GenerationBlocker::message).or(run_blocker) {
             run.clone().on_disabled_hover_text(reason);
         }
-        if queue.clicked() {
+        if queue.is_some_and(|queue| queue.clicked()) {
             self.generate_recipe_for(id, Submission::Queue, ui.ctx());
         }
         if run.clicked() {
@@ -1977,7 +1983,12 @@ impl Studio {
         let popup_id = popup.get_id();
         if batch_enabled {
             if let Some(open) = popup.show(|ui| {
-                self.batch_menu(ui, id, popup_width - popup_frame.total_margin().sum().x)
+                let content_width = popup_width - popup_frame.total_margin().sum().x;
+                if compact && ui.add_enabled(can_queue, egui::Button::new("Queue one map")).clicked() {
+                    ui.close();
+                    self.generate_recipe_for(id, Submission::Queue, ui.ctx());
+                }
+                self.batch_menu(ui, id, content_width);
             }) {
                 let rect = open.response.rect;
                 let x = trigger.clamp(rect.left() + 34., rect.right() - 34.);
@@ -4329,6 +4340,33 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         assert_eq!(app.project, recipe);
+    }
+
+    #[test]
+    fn narrow_recipe_footer_keeps_generate_visible_when_native_profile_is_missing() {
+        for dark in [false, true] {
+            let ctx = egui::Context::default();
+            ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+            workbench_style::install(&ctx);
+            let mut app = super::super::tests::fixture(&ctx);
+            let _installation = require_matching_rust_installation(&mut app);
+            app.project.installation.as_mut().unwrap().native.sha256 = "a".repeat(64);
+            app.project.native_profile = None;
+            assert!(matches!(app.generation_readiness(), Err(GenerationBlocker::UnsupportedNativeProfile(_))));
+            let mut frame = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(150., 420.))),
+                focused: true, ..Default::default()
+            }, |ui| app.recipe_generate(ui));
+            frame.textures_delta.clear();
+            for label in ["Generate", "Native profile required"] {
+                assert!(frame.shapes.iter().any(|item| match &item.shape {
+                    egui::Shape::Text(text) => text.galley.job.text == label
+                        && !text.galley.elided
+                        && item.clip_rect.contains_rect(text.galley.rect.translate(text.pos.to_vec2())),
+                    _ => false,
+                }), "{label} should fit the recipe footer");
+            }
+        }
     }
 
     #[test]

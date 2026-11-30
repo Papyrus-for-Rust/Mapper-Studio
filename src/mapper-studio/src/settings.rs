@@ -247,7 +247,7 @@ impl Studio {
         }
     }
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
-        if self.source.has_pending_source() && !self.settings_open {
+        if self.source.has_pending_source() && !self.source.inspecting() && !self.settings_open {
             self.open_installation_settings();
         }
         if !self.settings_open {
@@ -312,6 +312,9 @@ impl Studio {
         );
         self.settings_page = page;
         self.settings_open = !closed;
+        if closed && !self.source.inspecting() {
+            self.source.keep_saved_source(&self.project, ctx);
+        }
     }
 
     fn installation_settings(&mut self, ui: &mut egui::Ui) {
