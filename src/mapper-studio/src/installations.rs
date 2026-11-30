@@ -7,6 +7,8 @@ pub struct Entry {
     pub id: u64,
     pub name: String,
     pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<crate::installation::Installation>,
 }
 pub fn key(path: &Path) -> String {
     let value = path
@@ -83,6 +85,7 @@ impl crate::preferences::Preferences {
                 id,
                 name: default_name(&path),
                 path,
+                identity: None,
             };
             validate(std::slice::from_ref(&entry), None)?;
             self.installations.push(entry);
@@ -93,6 +96,40 @@ impl crate::preferences::Preferences {
         }
         Ok(id)
     }
+    pub fn rename_installation(&mut self, id: u64, name: &str) -> Result<bool, String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+            return Err("Enter an installation name between 1 and 80 characters.".into());
+        }
+        let entry = self.installations.iter_mut().find(|entry| entry.id == id)
+            .ok_or("Saved installation unavailable")?;
+        if entry.name == name {
+            return Ok(false);
+        }
+        entry.name = name.to_owned();
+        Ok(true)
+    }
+
+    pub fn installation_for_source(&self, source: &crate::installation::Installation) -> Option<&Entry> {
+        self.installations.iter().filter(|entry| entry.identity.as_ref() == Some(source))
+            .max_by_key(|entry| self.selected_installation == Some(entry.id))
+    }
+
+    pub fn restore_installation(&self, source: Option<&crate::installation::Installation>) -> Option<PathBuf> {
+        if let Some(source) = source {
+            if let Some(entry) = self.installation_for_source(source) {
+                return Some(entry.path.clone());
+            }
+            // Older preferences recorded the folder without its inspected identity.
+            if self.installations.iter().find(|entry| Some(entry.id) == self.selected_installation)
+                .is_some_and(|entry| entry.identity.is_some())
+            {
+                return None;
+            }
+        }
+        self.rust_folder.clone()
+    }
+
     pub fn select_installation(&mut self, id: u64) -> Result<PathBuf, String> {
         let entry = self
             .installations

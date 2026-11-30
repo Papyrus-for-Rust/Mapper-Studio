@@ -14,6 +14,8 @@ pub(super) mod persistence;
 mod monument_edits;
 mod queue_execution;
 mod queue_table;
+mod seed_scene;
+pub(super) use seed_scene::Scene as SeedScene;
 pub(super) use monument_edits::MonumentTemplate;
 use monument_edits::MonumentChanges;
 
@@ -739,11 +741,11 @@ impl Studio {
         let tab = Tab::Generated(id);
         let Some(path) = self.dock.find_tab(&tab) else { return; };
         let has_other_map = self.dock.iter_all_tabs()
-            .any(|(_, item)| matches!(item, Tab::Map | Tab::Generated(_)) && *item != tab);
+            .any(|(_, item)| matches!(item, Tab::Home | Tab::Generated(_)) && *item != tab);
         if has_other_map {
             self.dock.remove_tab(path);
         } else if let Ok(leaf) = self.dock.leaf_mut(path.node_path()) {
-            leaf.tabs[path.tab.0] = Tab::Map;
+            leaf.tabs[path.tab.0] = Tab::Home;
         }
     }
 
@@ -819,6 +821,7 @@ impl Studio {
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
             map_seed_menu(ui, &self.generation.queue[index].recipe, false);
+            seed_scene::view_toggle(ui, &mut false, false);
             if (active || extra_active) && ui.checkbox(&mut self.live_generation, "Live")
                 .on_hover_text("Show map previews as generation stages finish.")
                 .changed() && !self.live_generation
@@ -1067,6 +1070,9 @@ impl Studio {
                     GenerationBlocker::AssetsUnavailable
                 });
             }
+            if recipe.pending_vanilla_stages {
+                return Err(GenerationBlocker::Other("Preparing recipe stages…".into()));
+            }
             if self.installation_roster_pending {
                 self.monuments.roster_readiness()?;
                 return Err(GenerationBlocker::Other(
@@ -1192,8 +1198,7 @@ impl Studio {
         self.with_recipe_draft(|studio| {
             if studio.project.master_seed != seed {
                 let previous = (!busy).then(|| studio.project.clone());
-                studio.project.master_seed = seed;
-                studio.project.refresh_inherited_seeds();
+                studio.project.set_master_seed(seed);
                 if let Some(previous) = previous {
                     studio.history.record(previous, &studio.project);
                     studio.skip_history = true;
@@ -1207,8 +1212,7 @@ impl Studio {
         if seed == self.project.master_seed {
             seed = seed % mapper_studio::MAX_SEED + 1;
         }
-        self.project.master_seed = seed;
-        self.project.refresh_inherited_seeds();
+        self.project.set_master_seed(seed);
     }
 
     pub(super) fn document_recipe(&self) -> &Project {
@@ -1744,7 +1748,12 @@ impl Studio {
     fn generation_blocker(&mut self, ui: &mut egui::Ui, blocker: &GenerationBlocker) {
         match blocker {
             GenerationBlocker::MatchingInstallation | GenerationBlocker::UnsupportedNativeProfile(_) => {
-                if ui.button("Rust installations…").on_hover_text(blocker.message()).clicked() {
+                let label = if matches!(blocker, GenerationBlocker::UnsupportedNativeProfile(_)) {
+                    "Native profile required"
+                } else {
+                    "Rust installations…"
+                };
+                if ui.button(label).on_hover_text(blocker.message()).clicked() {
                     self.open_installation_settings();
                 }
             }
@@ -1850,38 +1859,37 @@ impl Studio {
         let run_blocker = self.run_blocker();
         let can_run = can_queue && run_blocker.is_none();
         let run_blue = enabled && run_blocker.is_none();
+        let compact = width < 158.;
         let left = egui::CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 };
         let right = egui::CornerRadius { nw: 0, sw: 0, ne: RADIUS, se: RADIUS };
         let (queue, run, batch) = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.;
-            let gap = 6_f32.min(width * 0.05);
-            let queue_width = (width - gap) * 0.38;
+            let gap = if compact { 0. } else { 6. };
+            let queue_width = if compact { 0. } else { (width - gap) * 0.38 };
             let batch_width = 32_f32.min(width * 0.17);
             let run_width = (width - queue_width - gap - batch_width).max(0.);
-            let queue = ui.add_enabled(
-                can_queue,
-                egui::Button::new("Queue")
-                    .min_size(egui::vec2(queue_width, HEIGHT))
-                    .corner_radius(RADIUS)
-                    .truncate(),
-            );
-            ui.add_space(gap);
+            let queue = (!compact).then(|| {
+                let response = ui.add_enabled(
+                    can_queue,
+                    egui::Button::new("Queue")
+                        .min_size(egui::vec2(queue_width, HEIGHT))
+                        .corner_radius(RADIUS)
+                        .truncate(),
+                );
+                ui.add_space(gap);
+                response
+            });
             let background = ui.painter().add(egui::Shape::Noop);
-            let muted_light = !run_blue && !ui.visuals().dark_mode;
-            let label_color = if muted_light { ui.visuals().weak_text_color() } else { Color32::WHITE };
-            let run_button = egui::Button::new(egui::RichText::new("Run now").strong().color(label_color))
+            let label_color = if run_blue { Color32::WHITE } else { ui.visuals().text_color() };
+            let run_button = egui::Button::new(egui::RichText::new("Generate").strong().color(label_color))
                 .min_size(egui::vec2(run_width, HEIGHT))
                 .truncate()
                 .frame(!run_blue)
                 .corner_radius(left);
-            let run = if muted_light {
-                ui.scope(|ui| {
-                    ui.visuals_mut().disabled_alpha = 1.;
-                    ui.add_enabled(can_run, run_button)
-                }).inner
-            } else {
+            let run = ui.scope(|ui| {
+                ui.visuals_mut().disabled_alpha = 1.;
                 ui.add_enabled(can_run, run_button)
-            };
+            }).inner;
             let batch = ui.add_enabled(
                 batch_enabled,
                 egui::Button::new("")
@@ -1930,11 +1938,13 @@ impl Studio {
                 help
             }
         };
-        let queue = queue.on_hover_text(action_hint("Add one map to the end of the queue."));
+        let queue = queue.map(|queue| queue.on_hover_text(action_hint("Add one map to the end of the queue.")));
         let run = run.on_hover_text(action_hint("Start one map immediately."));
         let batch = batch.on_hover_text("Batch generation");
         if let Some(blocker) = blocker {
-            queue.clone().on_disabled_hover_text(blocker.message());
+            if let Some(queue) = &queue {
+                queue.clone().on_disabled_hover_text(blocker.message());
+            }
             if !batch_enabled {
                 batch.clone().on_disabled_hover_text(blocker.message());
             }
@@ -1942,19 +1952,63 @@ impl Studio {
         if let Some(reason) = blocker.map(GenerationBlocker::message).or(run_blocker) {
             run.clone().on_disabled_hover_text(reason);
         }
-        if queue.clicked() {
+        if queue.is_some_and(|queue| queue.clicked()) {
             self.generate_recipe_for(id, Submission::Queue, ui.ctx());
         }
         if run.clicked() {
             self.generate_recipe_for(id, Submission::Run, ui.ctx());
         }
+        let screen = ui.ctx().content_rect();
+        let popup_width = (screen.width() - 16.).clamp(120., 364.);
+        let trigger = batch.rect.center().x;
+        let anchor = Rect::from_min_size(
+            egui::pos2(trigger - popup_width * 0.27, batch.rect.top()),
+            egui::vec2(popup_width, batch.rect.height()),
+        );
+        let popup_frame = egui::Frame::popup(ui.style())
+            .inner_margin(egui::Margin::symmetric(20, 14))
+            .corner_radius(12)
+            .stroke(egui::Stroke::new(
+                1.,
+                ui.visuals().weak_text_color().lerp_to_gamma(ui.visuals().window_fill, 0.57),
+            ));
         let popup = egui::Popup::menu(&batch)
-            .anchor(run.rect.union(batch.rect))
+            .anchor(anchor)
             .align(egui::RectAlign::TOP_START)
+            .align_alternatives(&[])
+            .gap(22.)
+            .width(popup_width)
+            .frame(popup_frame)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let popup_id = popup.get_id();
         if batch_enabled {
-            popup.show(|ui| self.batch_menu(ui, id));
+            if let Some(open) = popup.show(|ui| {
+                let content_width = popup_width - popup_frame.total_margin().sum().x;
+                if compact && ui.add_enabled(can_queue, egui::Button::new("Queue one map")).clicked() {
+                    ui.close();
+                    self.generate_recipe_for(id, Submission::Queue, ui.ctx());
+                }
+                self.batch_menu(ui, id, content_width);
+            }) {
+                let rect = open.response.rect;
+                let x = trigger.clamp(rect.left() + 34., rect.right() - 34.);
+                let top = rect.bottom();
+                if top + 17. <= batch.rect.top() {
+                    let painter = ui.ctx().layer_painter(open.response.layer_id);
+                    let left = egui::pos2(x - 22., top - 1.5);
+                    let tip = egui::pos2(x, top + 17.);
+                    let right = egui::pos2(x + 22., top - 1.5);
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![left, tip, right],
+                        popup_frame.fill,
+                        egui::Stroke::NONE,
+                    ));
+                    painter.add(egui::Shape::line(
+                        vec![left + egui::vec2(1.8, 1.5), tip, right + egui::vec2(-1.8, 1.5)],
+                        popup_frame.stroke,
+                    ));
+                }
+            }
         } else {
             egui::Popup::close_id(ui.ctx(), popup_id);
         }
@@ -1972,45 +2026,121 @@ impl Studio {
         ));
     }
 
-    fn batch_menu(&mut self, ui: &mut egui::Ui, id: u64) {
-        let width = (ui.ctx().content_rect().width() - 24.).clamp(180., 295.);
+    fn batch_menu(&mut self, ui: &mut egui::Ui, id: u64, width: f32) {
         ui.set_width(width);
-        ui.heading("Batch generation");
-        ui.add_space(4.);
-        ui.horizontal(|ui| {
-            let label = ui.label("Maps");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let count = &mut self.generation.count;
-                if ui.add_enabled(*count < MAX_BATCH, egui::Button::new("+")).on_hover_text("Add one map").clicked() {
-                    *count += 1;
-                }
-                ui.add(egui::DragValue::new(count).range(1..=MAX_BATCH)).labelled_by(label.id);
-                if ui.add_enabled(*count > 1, egui::Button::new("−")).on_hover_text("Remove one map").clicked() {
+        ui.spacing_mut().item_spacing.y = 7.;
+        ui.spacing_mut().interact_size.y = 30.;
+        for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            ui.style_mut().text_styles.insert(text_style, egui::FontId::proportional(15.));
+        }
+        let compact = width < 275.;
+        let control_width = if compact { width } else { 170. };
+
+        ui.label(egui::RichText::new("Batch generation").size(18.).strong());
+        ui.add_space(7.);
+        let count = &mut self.generation.count;
+        let mut stepper = |ui: &mut egui::Ui, label: egui::Id| {
+            let fill = ui.visuals().widgets.inactive.weak_bg_fill;
+            let stroke = ui.visuals().widgets.inactive.bg_stroke;
+            egui::Frame::new().fill(fill).stroke(stroke).corner_radius(8).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 0.;
+                let step_w = (control_width * 0.24).min(36.);
+                let minus = egui::Button::new("−")
+                    .frame_when_inactive(false)
+                    .corner_radius(egui::CornerRadius { nw: 7, sw: 7, ne: 0, se: 0 })
+                    .min_size(egui::vec2(step_w, 30.));
+                if ui.add_enabled(*count > 1, minus).on_hover_text("Remove one map").clicked() {
                     *count -= 1;
                 }
+                ui.scope(|ui| {
+                    let visuals = ui.visuals_mut();
+                    let value_fill = visuals.extreme_bg_color;
+                    for widget in [&mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active] {
+                        widget.corner_radius = egui::CornerRadius::ZERO;
+                        widget.weak_bg_fill = value_fill;
+                    }
+                    ui.add_sized(
+                        [control_width - step_w * 2. - stroke.width * 2., 30.],
+                        egui::DragValue::new(count).range(1..=MAX_BATCH),
+                    ).labelled_by(label);
+                });
+                let plus = egui::Button::new("+")
+                    .frame_when_inactive(false)
+                    .corner_radius(egui::CornerRadius { nw: 0, sw: 0, ne: 7, se: 7 })
+                    .min_size(egui::vec2(step_w, 30.));
+                if ui.add_enabled(*count < MAX_BATCH, plus).on_hover_text("Add one map").clicked() {
+                    *count += 1;
+                }
             });
-        });
+        };
+        if compact {
+            let label = ui.label("Maps");
+            ui.horizontal(|ui| stepper(ui, label.id));
+        } else {
+            ui.horizontal(|ui| {
+                let label = ui.label("Maps");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        stepper(ui, label.id);
+                    });
+                });
+            });
+        }
+
         let seed_mode = ui.id().with("batch-random-master");
         let mut random_master = ui.data(|data| data.get_temp::<bool>(seed_mode)).unwrap_or(true);
-        ui.horizontal(|ui| {
-            ui.label("Seed variation");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::ComboBox::from_id_salt("batch-seed-mode")
-                    .selected_text(if random_master { "Master seed" } else { "Selected stages" })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut random_master, true, "Master seed");
-                        ui.selectable_value(&mut random_master, false, "Selected stages");
-                    });
+        let mut seed_combo = |ui: &mut egui::Ui, label: egui::Id| {
+            egui::ComboBox::from_id_salt("batch-seed-mode")
+                .width(control_width)
+                .selected_text(if random_master { "Master seed" } else { "Selected stages" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut random_master, true, "Master seed");
+                    ui.selectable_value(&mut random_master, false, "Selected stages");
+                })
+                .response.labelled_by(label);
+        };
+        if compact {
+            let label = ui.label("Seed variation");
+            seed_combo(ui, label.id);
+        } else {
+            ui.horizontal(|ui| {
+                let label = ui.label("Seed variation");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    seed_combo(ui, label.id);
+                });
             });
-        });
+        }
         ui.data_mut(|data| data.insert_temp(seed_mode, random_master));
         let available = available_seed_domains(self.recipe_by_id(id));
+        ui.add_space(2.);
         egui::CollapsingHeader::new("Vary stage seeds")
             .default_open(!random_master)
+            .icon(|ui, open, response| {
+                let rect = response.rect.shrink(3.);
+                let visuals = ui.style().interact(response);
+                ui.painter().rect_filled(rect, 5, ui.visuals().faint_bg_color);
+                let points = [egui::vec2(-2., -4.), egui::vec2(2., 0.), egui::vec2(-2., 4.)];
+                let rotate = egui::emath::Rot2::from_angle(open * std::f32::consts::FRAC_PI_2);
+                ui.painter().add(egui::Shape::line(
+                    points.into_iter().map(|point| rect.center() + rotate * point).collect(),
+                    egui::Stroke::new(1.3, visuals.fg_stroke.color),
+                ));
+            })
             .show(ui, |ui| {
-                for (i, name) in DOMAINS.iter().enumerate() {
-                    ui.add_enabled(available[i], egui::Checkbox::new(&mut self.generation.randomize[i], *name))
-                        .on_hover_text("Choose a separate seed for this stage in each map.");
+                ui.spacing_mut().interact_size.y = 22.;
+                ui.spacing_mut().item_spacing.y = 4.;
+                let mut show_stages = |ui: &mut egui::Ui| {
+                    for (i, name) in DOMAINS.iter().enumerate() {
+                        ui.add_enabled(available[i], egui::Checkbox::new(&mut self.generation.randomize[i], *name))
+                            .on_hover_text("Choose a separate seed for this stage in each map.");
+                    }
+                };
+                let available_height = (ui.ctx().content_rect().height() - 300.).max(55.);
+                let stages_height = DOMAINS.len() as f32 * 26.;
+                if available_height < stages_height {
+                    egui::ScrollArea::vertical().max_height(available_height).show(ui, show_stages);
+                } else {
+                    show_stages(ui);
                 }
             });
 
@@ -2021,6 +2151,7 @@ impl Studio {
         let can_queue = count <= slots && has_variation;
         let run_blocker = self.run_blocker();
         let can_run = can_queue && run_blocker.is_none();
+        ui.add_space(5.);
         ui.separator();
         if count > slots {
             let label = match slots {
@@ -2032,16 +2163,18 @@ impl Studio {
         } else if !has_variation {
             ui.label(NO_SEED_VARIATION);
         }
+        ui.add_space(3.);
         let submission = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.;
             let button_width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.).max(0.);
-            let size = egui::vec2(button_width, 30.);
-            let queue = ui.add_enabled(can_queue, egui::Button::new(format!("Queue {count}")).min_size(size))
+            let size = egui::vec2(button_width, 40.);
+            let queue = ui.add_enabled(can_queue, egui::Button::new(format!("Queue {count}")).min_size(size).corner_radius(8).stroke(ui.visuals().window_stroke))
                 .on_hover_text("Add the whole batch to the normal queue.");
             let mut button = egui::Button::new(if can_run {
                 egui::RichText::new(format!("Run {count}")).color(Color32::WHITE)
             } else {
                 egui::RichText::new(format!("Run {count}"))
-            }).min_size(size);
+            }).min_size(size).corner_radius(8);
             if can_run {
                 button = button.fill(workbench_style::PRIMARY_ACTION);
             }
@@ -2336,7 +2469,7 @@ impl Studio {
             let leaf = self.dock.leaf(path).ok()?;
             match leaf.tabs.get(leaf.active.0) {
                 Some(Tab::Generated(id)) => Some(Some(*id)),
-                Some(Tab::Map) => Some(None),
+                Some(Tab::Home) => Some(None),
                 _ => None,
             }
         };
@@ -2352,8 +2485,20 @@ impl Studio {
         let Some(map) = self.generation.results.iter_mut().find(|map| map.id == id) else {
             return false;
         };
+        let available_3d = map.archive.as_ref().is_some_and(|archive| archive.image.is_some()) && map.overview.is_some();
+        let scene = self.seed_scenes.entry(id).or_default();
+        for (enabled, label) in [(false, "2D map"), (true, "3D terrain")] {
+            if ui.add_enabled(!enabled || available_3d,
+                egui::Button::selectable(scene.camera.enabled == enabled, label)).clicked()
+            {
+                scene.camera.enabled = enabled;
+                ui.close();
+            }
+        }
+        ui.separator();
         if ui.button("Fit map").clicked() {
             map.fit_map();
+            scene.camera.reset();
             ui.close();
         }
         ui.separator();
@@ -2510,8 +2655,8 @@ impl Studio {
     }
     pub(super) fn map_tabs_menu(&mut self, ui: &mut egui::Ui) {
         let mut open = None;
-        if ui.button("Recipe preview").clicked() {
-            open = Some(Tab::Map);
+        if ui.button("Home").clicked() {
+            open = Some(Tab::Home);
         }
         for result in &self.generation.results {
             if ui
@@ -2787,6 +2932,10 @@ impl Studio {
             ui.label("This map is no longer in the workspace.");
             return;
         };
+        let scene_3d = result.archive.as_ref().and_then(|archive| archive.image.as_ref())
+            .cloned().zip(result.overview.clone());
+        let scene = self.seed_scenes.entry(id).or_default();
+        if scene_3d.is_none() { scene.camera.enabled = false; }
         let edit = self.generation.edits.entry(id).or_default();
         let can_move = result.missing == 0 && result.archive_issue.is_empty()
             && edit.job.is_none() && matches!(result.image, Some(Ok(_)));
@@ -2803,25 +2952,29 @@ impl Studio {
         let has_issue = issue_detail.is_some() || !result.archive_issue.is_empty();
         let has_action = edit.job.is_some() || has_draft;
         let narrow_issue = ui.available_width() < 300.;
-        let fit_in_menu = has_action && ui.available_width() < if has_issue { 250. } else { 215. };
+        let fit_in_menu = ui.available_width() < if has_issue && has_action { 315. } else { 265. };
         let viewport = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         let floating = viewport.width() >= 680.;
         let toolbar = |ui: &mut egui::Ui| {
             workbench_style::map_glass_controls(ui);
             workbench_style::map_glass().show(ui, |ui| ui.horizontal(|ui| {
+            seed_scene::view_toggle(ui, &mut scene.camera.enabled, scene_3d.is_some());
+            ui.separator();
             if !fit_in_menu && ui.button("Fit").on_hover_text("Fit the whole map in the viewport.").clicked() {
                 result.fit_map();
+                scene.camera.reset();
             }
-            if !compact {
+            if !compact && !scene.camera.enabled {
                 ui.toggle_value(&mut result.grid, "Grid");
                 ui.toggle_value(&mut result.no_build, "No-build").on_hover_text("Show no-build zones.");
             }
             ui.menu_button("View", |ui| {
                 if fit_in_menu && ui.button("Fit map").clicked() {
                     result.fit_map();
+                    scene.camera.reset();
                     ui.close();
                 }
-                if compact {
+                if compact && !scene.camera.enabled {
                     ui.checkbox(&mut result.grid, "Grid");
                     ui.checkbox(&mut result.no_build, "No-build zones");
                     ui.separator();
@@ -3037,6 +3190,23 @@ impl Studio {
             edit.last_issue = None;
             edit.apply_error = None;
             self.generation.revision += 1;
+        }
+        if scene.camera.enabled && let Some((snapshot, overview)) = scene_3d {
+            edit.cancel_drag();
+            edit.paths.cancel_gesture();
+            edit.canvas = None;
+            let source = self.show_monuments.then(|| self.monuments.model_source()).flatten()
+                .filter(|_| self.project.installation == result.recipe.installation);
+            let models = source.into_iter().flat_map(|source| {
+                result.monuments.iter().filter_map(move |monument| {
+                    let prefab = source.prefabs.get(monument.prefab.as_deref()?)?;
+                    (!prefab.model.triangles.is_empty()).then(|| terrain_3d::ModelInstance::yaw(
+                        &prefab.model, monument.position, monument.yaw,
+                    ))
+                })
+            }).collect::<Vec<_>>();
+            scene.draw(ui, result.recipe.size, snapshot, overview, &models);
+            return;
         }
         let (outer, response) = ui.allocate_exact_size(
             ui.available_size().max(Vec2::splat(1.)),
@@ -4173,6 +4343,33 @@ mod tests {
     }
 
     #[test]
+    fn narrow_recipe_footer_keeps_generate_visible_when_native_profile_is_missing() {
+        for dark in [false, true] {
+            let ctx = egui::Context::default();
+            ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+            workbench_style::install(&ctx);
+            let mut app = super::super::tests::fixture(&ctx);
+            let _installation = require_matching_rust_installation(&mut app);
+            app.project.installation.as_mut().unwrap().native.sha256 = "a".repeat(64);
+            app.project.native_profile = None;
+            assert!(matches!(app.generation_readiness(), Err(GenerationBlocker::UnsupportedNativeProfile(_))));
+            let mut frame = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(150., 420.))),
+                focused: true, ..Default::default()
+            }, |ui| app.recipe_generate(ui));
+            frame.textures_delta.clear();
+            for label in ["Generate", "Native profile required"] {
+                assert!(frame.shapes.iter().any(|item| match &item.shape {
+                    egui::Shape::Text(text) => text.galley.job.text == label
+                        && !text.galley.elided
+                        && item.clip_rect.contains_rect(text.galley.rect.translate(text.pos.to_vec2())),
+                    _ => false,
+                }), "{label} should fit the recipe footer");
+            }
+        }
+    }
+
+    #[test]
     fn generation_readiness_tracks_recipe_edits_and_newly_bound_assets() {
         let ctx = egui::Context::default();
         let mut app = super::super::tests::fixture(&ctx);
@@ -4713,19 +4910,19 @@ mod tests {
     fn closing_the_last_map_restores_the_recipe_preview_in_its_dock() {
         let ctx = egui::Context::default();
         let mut app = super::super::tests::fixture(&ctx);
-        let anchor = app.dock.find_tab(&Tab::Map).unwrap();
+        let anchor = app.dock.find_tab(&Tab::Home).unwrap();
         for tab in [Tab::Generated(1), Tab::Generated(2)] {
             app.show_tab(tab);
             app.apply_tab_request();
         }
-        assert!(app.dock.find_tab(&Tab::Map).is_none());
+        assert!(app.dock.find_tab(&Tab::Home).is_some());
         let mut dock = std::mem::replace(&mut app.dock, DockState::new(vec![]));
         let mut tabs = Tabs::new(&mut app, Some(2), &dock);
         tabs.on_close(&mut Tab::Generated(1));
         tabs.on_close(&mut Tab::Generated(1));
         tabs.on_close(&mut Tab::Generated(2));
         tabs.finish(&mut dock);
-        assert_eq!(dock.find_tab(&Tab::Map), Some(anchor));
+        assert_eq!(dock.find_tab(&Tab::Home), Some(anchor));
     }
 
     #[test]
@@ -4803,7 +5000,7 @@ mod tests {
             textures.update(&frame.textures_delta);
             frame.textures_delta.clear();
             let labels = frame.shapes.iter().filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.job.text == "Run now" => Some(text.pos.x),
+                egui::Shape::Text(text) if text.galley.job.text == "Generate" => Some(text.pos.x),
                 _ => None,
             }).collect::<Vec<_>>();
             if let [first, second] = labels.as_slice() {
@@ -5686,7 +5883,7 @@ mod tests {
         let id = app.generation.results[0].id;
         let texture = app.generation.results[0].image.as_ref().unwrap().as_ref().unwrap().id();
         let path = app.dock.find_tab(&Tab::Generated(id)).unwrap();
-        assert!(app.dock.find_tab(&Tab::Map).is_none());
+        assert!(app.dock.find_tab(&Tab::Home).is_some());
         assert_eq!(path.node, app.map_tab_path().unwrap().node);
         app.dock.remove_tab(path);
         app.show_tab(Tab::Generated(id));
@@ -6063,7 +6260,7 @@ mod tests {
         let split = Tab::Generated(2);
         app.show_tab(central);
         app.apply_tab_request();
-        assert!(app.dock.find_tab(&Tab::Map).is_none());
+        assert!(app.dock.find_tab(&Tab::Home).is_some());
         let anchor = app.dock.find_tab(&central).unwrap();
         app.dock.main_surface_mut().split_right(anchor.node, 0.5, vec![split]);
 
@@ -6072,7 +6269,7 @@ mod tests {
             app.apply_tab_request();
             assert_eq!(app.visible_generated_tab(), Some(id));
         }
-        app.show_tab(Tab::Map);
+        app.show_tab(Tab::Home);
         app.apply_tab_request();
         assert_eq!(app.visible_generated_tab(), None);
     }
@@ -6086,7 +6283,7 @@ mod tests {
         app.dock = dock;
         app.apply_tab_request();
         let generated = app.dock.find_tab(&Tab::Generated(71)).unwrap();
-        assert!(app.dock.find_tab(&Tab::Map).is_none());
+        assert!(app.dock.find_tab(&Tab::Home).is_some());
         let map = app.map_tab_path().unwrap();
         assert_eq!(generated.node, map.node);
         assert_eq!(generated.surface, map.surface);
@@ -6852,7 +7049,7 @@ mod tests {
             render(app, vec![])
         };
         let frame = render(&mut app, vec![]);
-        let generate = text_rect(&frame, "Run now").unwrap().center();
+        let generate = text_rect(&frame, "Generate").unwrap().center();
         let split_button = frame.shapes.iter().find_map(|shape| match &shape.shape {
             egui::Shape::Rect(rect) if rect.brush.is_some() && rect.rect.contains(generate) => Some(rect.rect),
             _ => None,
@@ -6991,7 +7188,7 @@ mod tests {
 
         frame.textures_delta.clear();
         let text = frame.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.job.text == "Run now" => Some(text),
+            egui::Shape::Text(text) if text.galley.job.text == "Generate" => Some(text),
             _ => None,
         }).expect("disabled Generate label is painted");
         let colors = &ctx.style_of(egui::Theme::Light).visuals;
@@ -7083,7 +7280,7 @@ mod tests {
                 assert!(!output.shapes.iter().any(
                     |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text == "Ready")
                 ));
-                let action = "Run now";
+                let action = "Generate";
                 assert!(output.shapes.iter().any(
                     |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text == action)
                 ));
