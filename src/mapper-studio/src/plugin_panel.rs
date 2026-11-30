@@ -1,6 +1,6 @@
 use super::*;
 use mapper_studio::plugins::{
-    Capability, Control, Loaded, Outcome, Parameter, RegisteredPackage, Registry, Report, Severity,
+    Capability, Control, Loaded, MapReport, MapSnapshot, Outcome, Parameter, RegisteredPackage, Registry, Report, Severity,
 };
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -21,8 +21,31 @@ impl Drop for Inspection {
         self.cancel.store(true, Ordering::Relaxed);
     }
 }
+pub(super) struct MapInput {
+    pub archive: Option<Arc<map_archive::Archive>>,
+    pub snapshot: MapSnapshot,
+}
+
+impl MapInput {
+    fn read(mut self, cancel: &AtomicBool) -> Result<MapSnapshot, String> {
+        if let Some(archive) = self.archive {
+            let file = std::fs::File::open(archive.file.as_ref()).map_err(|error| error.to_string())?;
+            archive.file.check(&file)?;
+            let input = file.try_clone().map_err(|error| error.to_string())?;
+            let map = mapper_studio::plugins::snapshot_from_file(input, cancel)?;
+            archive.file.check(&file)?;
+            if map.size != self.snapshot.size {
+                return Err("Saved map size differs from the selected result".into());
+            }
+            self.snapshot.paths = map.paths;
+        }
+        Ok(self.snapshot)
+    }
+}
+
 struct Run {
     before: Project,
+    map: Option<(u64, String)>,
     cancel: Arc<AtomicBool>,
     receiver: Receiver<Result<Outcome, String>>,
 }
@@ -42,6 +65,9 @@ pub(super) struct PluginPanel {
     values: Map<String, Value>,
     message: String,
     report: Option<(Project, Report)>,
+    map_report: Option<((u64, String), MapReport)>,
+    selected_map: Option<u64>,
+    jump: Option<(u64, [f32; 2])>,
     pub focus_requested: bool,
 }
 impl Default for PluginPanel {
@@ -57,6 +83,9 @@ impl Default for PluginPanel {
             values: Map::new(),
             message: String::new(),
             report: None,
+            map_report: None,
+            selected_map: None,
+            jump: None,
             focus_requested: false,
         }
     }
@@ -104,6 +133,7 @@ impl PluginPanel {
         self.values.clear();
         self.parameters = "{}".into();
         self.report = None;
+        self.map_report = None;
     }
 
     pub fn cancel(&mut self) {
@@ -152,7 +182,8 @@ impl PluginPanel {
             Err(TryRecvError::Disconnected) => Err("Plugin worker ended unexpectedly".into()),
         };
         let cancelled = task.cancel.load(Ordering::Relaxed);
-        let recipe_changed = &task.before != project;
+        let map = task.map.clone();
+        let recipe_changed = map.is_none() && &task.before != project;
         self.running = None;
         if cancelled {
             self.message = "Plugin action cancelled.".into();
@@ -175,6 +206,11 @@ impl PluginPanel {
             Ok(Outcome::Report(report)) => {
                 self.message.clear();
                 self.report = Some((project.clone(), report));
+                None
+            }
+            Ok(Outcome::MapReport(report)) => {
+                self.message.clear();
+                self.map_report = map.map(|target| (target, report));
                 None
             }
             Err(error) => {
@@ -253,7 +289,14 @@ impl PluginPanel {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, project: &Project, idle: bool, settings: Option<&Path>) {
+    pub fn take_jump(&mut self) -> Option<(u64, [f32; 2])> {
+        self.jump.take()
+    }
+
+    pub fn show(
+        &mut self, ui: &mut egui::Ui, project: &Project, idle: bool, settings: Option<&Path>,
+        generation: &generation_ui::Generation, active_map: Option<u64>,
+    ) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.strong("Installed packages");
             self.packages(ui, settings);
@@ -296,6 +339,7 @@ impl PluginPanel {
                         self.values.clear();
                         self.message.clear();
                         self.report = None;
+                        self.map_report = None;
                     }
                     let action = &plugin.manifest.actions[self.selected];
                     action_response.response.on_hover_text(&action.description);
@@ -318,12 +362,32 @@ impl PluginPanel {
                     }
                     ui.add_space(6.);
                     let kind = action.kind();
-                    let run_label = if kind == Capability::Inspect {
+                    let mut target = None;
+                    if kind == Capability::InspectMap {
+                        let maps = generation.plugin_maps();
+                        if !maps.iter().any(|(id, _)| Some(*id) == self.selected_map) {
+                            self.selected_map = active_map.filter(|id| maps.iter().any(|(found, _)| found == id))
+                                .or_else(|| maps.first().map(|(id, _)| *id));
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label("Map");
+                            egui::ComboBox::from_id_salt("plugin-map").selected_text(
+                                maps.iter().find(|(id, _)| Some(*id) == self.selected_map)
+                                    .map_or("Generate a map to inspect", |(_, label)| label.as_str()),
+                            ).show_ui(ui, |ui| {
+                                for (id, label) in &maps {
+                                    ui.selectable_value(&mut self.selected_map, Some(*id), label);
+                                }
+                            });
+                        });
+                        target = maps.into_iter().find(|(id, _)| Some(*id) == self.selected_map);
+                    }
+                    let run_label = if kind != Capability::Transform {
                         "Run check"
                     } else {
                         "Run plugin action"
                     };
-                    if ui.add_enabled(idle, egui::Button::new(egui::RichText::new(run_label).color(egui::Color32::WHITE))
+                    if ui.add_enabled(idle && (kind != Capability::InspectMap || target.is_some()), egui::Button::new(egui::RichText::new(run_label).color(egui::Color32::WHITE))
                         .fill(super::workbench_style::PRIMARY_ACTION))
                         .on_hover_text("This plugin runs with your account’s file and network access.")
                         .clicked()
@@ -339,29 +403,33 @@ impl PluginPanel {
                                 let action = action.id.clone();
                                 let before = project.clone();
                                 let request = before.clone();
+                                let map_input = target.as_ref().and_then(|(id, _)| generation.plugin_map_input(*id));
                                 let (sender, receiver) = mpsc::channel();
                                 let cancel = Arc::new(AtomicBool::new(false));
                                 let signal = cancel.clone();
                                 let ctx = ui.ctx().clone();
                                 std::thread::spawn(move || {
-                                    let result = plugin.invoke(
-                                        &action,
-                                        kind,
-                                        &request,
-                                        parameters,
-                                        Duration::from_secs(10),
-                                        &signal,
-                                    );
+                                    let timeout = Duration::from_secs(10);
+                                    let result = if let Some(input) = map_input {
+                                        input.read(&signal).and_then(|map| {
+                                            plugin.invoke_map(&action, map, parameters, timeout, &signal)
+                                                .map(Outcome::MapReport)
+                                        })
+                                    } else {
+                                        plugin.invoke(&action, kind, &request, parameters, timeout, &signal)
+                                    };
                                     let _ = sender.send(result);
                                     ctx.request_repaint();
                                 });
                                 self.running = Some(Run {
                                     before,
+                                    map: target,
                                     cancel,
                                     receiver,
                                 });
                                 self.message = "Running plugin action…".into();
                                 self.report = None;
+                        self.map_report = None;
                             }
                             Err(error) => {
                                 self.message = format!("Parameters must be valid JSON. {error}")
@@ -402,6 +470,29 @@ impl PluginPanel {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(color, label);
                         ui.label(&finding.message);
+                    });
+                }
+            }
+            if let Some(((id, label), report)) = &self.map_report {
+                ui.separator();
+                ui.strong(format!("Results for {label}"));
+                ui.label(&report.summary);
+                for finding in &report.findings {
+                    let has_map = generation.result_monuments(*id).is_some();
+                    ui.horizontal_wrapped(|ui| {
+                        let visuals = ui.visuals();
+                        let (label, color) = match finding.severity {
+                            Severity::Info => ("Info", visuals.text_color()),
+                            Severity::Warning => ("Warning", visuals.warn_fg_color),
+                            Severity::Error => ("Error", visuals.error_fg_color),
+                        };
+                        ui.colored_label(color, label);
+                        ui.label(&finding.message);
+                        if let Some(position) = finding.position
+                            && has_map && ui.link("Show on map").clicked()
+                        {
+                            self.jump = Some((*id, position));
+                        }
                     });
                 }
             }
@@ -552,7 +643,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        egui::CentralPanel::default().show(ui, |ui| panel.show(ui, &recipe, true, None));
+                        egui::CentralPanel::default().show(ui, |ui| panel.show(ui, &recipe, true, None, &generation_ui::Generation::default(), None));
                     },
                 );
                 textures.update(&output.textures_delta);
@@ -602,6 +693,7 @@ mod tests {
                 .unwrap();
             panel.running = Some(Run {
                 before: recipe.clone(),
+                map: None,
                 cancel: Arc::new(AtomicBool::new(false)),
                 receiver,
             });
@@ -643,6 +735,7 @@ mod tests {
         let mut panel = PluginPanel {
             running: Some(Run {
                 before: before.clone(),
+                map: None,
                 cancel: Arc::new(AtomicBool::new(false)),
                 receiver,
             }),
@@ -655,6 +748,7 @@ mod tests {
         let signal = Arc::new(AtomicBool::new(false));
         panel.running = Some(Run {
             before,
+            map: None,
             cancel: signal.clone(),
             receiver,
         });

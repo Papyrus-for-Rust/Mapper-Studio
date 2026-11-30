@@ -2451,7 +2451,13 @@ impl TabViewer for Tabs<'_> {
                     && self.studio.task.is_none()
                     && self.studio.placement_task.is_none()
                     && self.studio.drag_before.is_none();
-                self.studio.plugins.show(ui, &self.studio.project, idle, self.studio.settings_path.as_deref());
+                self.studio.plugins.show(
+                    ui, &self.studio.project, idle, self.studio.settings_path.as_deref(),
+                    &self.studio.generation, self.active_map,
+                );
+                if let Some((id, point)) = self.studio.plugins.take_jump() {
+                    self.studio.jump_to_plugin_finding(id, point);
+                }
             }
         }
     }

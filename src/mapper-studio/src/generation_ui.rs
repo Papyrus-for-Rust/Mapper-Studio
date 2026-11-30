@@ -90,6 +90,7 @@ impl EditIssue {
 #[derive(Default)]
 struct MapEdit {
     selected_monument: Option<usize>,
+    plugin_focus: Option<[f32; 2]>,
     poses: std::collections::BTreeMap<usize, [f32; 3]>,
     move_limit_m: Option<u32>,
     monuments: Arc<MonumentChanges>,
@@ -721,6 +722,52 @@ impl Generation {
         }
         if removed { self.revision += 1; }
     }
+    pub(super) fn plugin_maps(&self) -> Vec<(u64, String)> {
+        self.results.iter().map(|map| (map.id, map.label.clone())).collect()
+    }
+
+    pub(super) fn plugin_map_input(&self, id: u64) -> Option<plugin_panel::MapInput> {
+        use mapper_studio::plugins::{MapMonument, MapPath, MapSnapshot, PathKind, SNAPSHOT_VERSION};
+        let map = self.results.iter().find(|map| map.id == id)?;
+        let seeds = std::iter::once(("master".into(), map.recipe.master_seed))
+            .chain(STAGES.iter().zip(&map.recipe.seeds).map(|(label, seed)| (label.to_ascii_lowercase(), seed.value)))
+            .collect();
+        let monuments = map.monuments.iter()
+            .filter(|marker| !marker.is_scenery_marker())
+            .map(|marker| MapMonument {
+                name: Some(marker.name.clone()),
+                prefab_path: marker.prefab.clone(),
+                prefab_id: None,
+                position: marker.position,
+                yaw: marker.yaw,
+            }).collect();
+        let paths = if map.archive.is_some() {
+            Vec::new()
+        } else {
+            use mapper_studio::path_edit::Kind;
+            map.routes.iter().map(|route| MapPath {
+                name: format!("{} {}", route.key.kind.label(), route.key.index),
+                kind: match route.key.kind {
+                    Kind::Road => PathKind::Road,
+                    Kind::Trail => PathKind::Trail,
+                    Kind::Rail => PathKind::Rail,
+                },
+                controls: route.controls.clone(),
+            }).collect()
+        };
+        Some(plugin_panel::MapInput {
+            archive: map.archive.clone(),
+            snapshot: MapSnapshot {
+                schema: SNAPSHOT_VERSION,
+                size: map.recipe.size,
+                seeds,
+                required_missing: Some(map.missing),
+                monuments,
+                paths,
+            },
+        })
+    }
+
     pub(super) fn result_monuments(&self, id:u64) -> Option<&[map_monuments::Monument]> {
         self.results.iter().find(|r|r.id==id).map(|r|r.monuments.as_slice())
     }
@@ -2478,6 +2525,14 @@ impl Studio {
         }).flatten()
     }
 
+    pub(super) fn jump_to_plugin_finding(&mut self, id: u64, point: [f32; 2]) {
+        if self.generation.results.iter().any(|map| map.id == id) {
+            self.generation.edits.entry(id).or_default().plugin_focus = Some(point);
+            self.seed_scenes.entry(id).or_default().camera.enabled = false;
+            self.show_tab(Tab::Generated(id));
+        }
+    }
+
     pub(super) fn generated_view_controls(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(id) = self.visible_generated_tab() else {
             return false;
@@ -3215,6 +3270,11 @@ impl Studio {
         edit.canvas = Some(response.id);
         let available = outer.width().min(outer.height());
         let fit = map_monuments::fit_scale(result.recipe.size, &result.monuments, available);
+        if let Some([x, z]) = edit.plugin_focus.take() {
+            result.zoom = result.zoom.max(2.5);
+            let scale = available * result.zoom * fit / result.recipe.size as f32;
+            result.pan = egui::vec2(-x, z) * scale;
+        }
         let map_rect = |zoom, pan| Rect::from_center_size(
             outer.center() + pan, Vec2::splat(available * zoom * fit),
         );

@@ -1,5 +1,11 @@
 //! Explicit, crash-isolated local recipe plugins. Processes are NOT sandboxed.
+mod map;
 use crate::{MAX_PROJECT_BYTES, Project};
+pub use map::{map_snapshot, snapshot_from_file};
+pub use mapper_plugin_sdk::map::{
+    MapFinding, MapMonument, MapPath, MapReport, MapRequest, MapSnapshot, PathKind,
+    SNAPSHOT_VERSION,
+};
 pub use mapper_plugin_sdk::{Finding, Report, Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -106,10 +112,17 @@ impl Registry {
             fingerprint: plugin.receipt.clone(),
         };
         let mut next = self.document.clone();
-        if next.packages.iter().any(|entry| entry.path == package.path && entry.id != package.id) {
+        if next
+            .packages
+            .iter()
+            .any(|entry| entry.path == package.path && entry.id != package.id)
+        {
             return Err("Package ID changed. Remove the old entry before adding it again.".into());
         }
-        let index = next.packages.iter().position(|entry| entry.id == package.id);
+        let index = next
+            .packages
+            .iter()
+            .position(|entry| entry.id == package.id);
         let index = match index {
             Some(index) => {
                 next.packages[index] = package;
@@ -140,7 +153,10 @@ impl Registry {
             }
             crate::profile::write_document_checked(&self.path, &next, true, || {
                 if Self::read(&self.path)? != self.document {
-                    return Err("Plugin list changed in another window. Reopen Mapper and try again.".into());
+                    return Err(
+                        "Plugin list changed in another window. Reopen Mapper and try again."
+                            .into(),
+                    );
                 }
                 Ok(())
             })?;
@@ -168,12 +184,15 @@ pub enum Capability {
     Transform,
     #[serde(rename = "recipe.inspect")]
     Inspect,
+    #[serde(rename = "map.inspect")]
+    InspectMap,
 }
 impl Capability {
     fn name(self) -> &'static str {
         match self {
             Self::Transform => "recipe.transform",
             Self::Inspect => "recipe.inspect",
+            Self::InspectMap => "map.inspect",
         }
     }
 }
@@ -181,6 +200,7 @@ impl Capability {
 pub enum Outcome {
     Recipe(Box<Project>),
     Report(Report),
+    MapReport(MapReport),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -341,10 +361,10 @@ pub struct Response {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ReportResponse {
+struct ReportResponse<T> {
     protocol: u32,
     id: u64,
-    report: Option<Report>,
+    report: Option<T>,
     error: Option<String>,
 }
 
@@ -375,8 +395,10 @@ impl Manifest {
             || !label(&self.description, 1024)
             || self.capabilities.is_empty()
             || self.capabilities.iter().any(|name| {
-                !matches!(name.as_str(), "recipe.transform" | "recipe.inspect")
-                    || !capabilities.insert(name.as_str())
+                !matches!(
+                    name.as_str(),
+                    "recipe.transform" | "recipe.inspect" | "map.inspect"
+                ) || !capabilities.insert(name.as_str())
             })
             || self.actions.is_empty()
             || self.actions.len() > 32
@@ -505,7 +527,9 @@ impl Loaded {
             cancel,
         )? {
             Outcome::Recipe(recipe) => Ok(*recipe),
-            Outcome::Report(_) => Err("Expected a recipe replacement".into()),
+            Outcome::Report(_) | Outcome::MapReport(_) => {
+                Err("Expected a recipe replacement".into())
+            }
         }
     }
 
@@ -519,6 +543,67 @@ impl Loaded {
         cancel: &AtomicBool,
     ) -> Result<Outcome, String> {
         project.validate()?;
+        if capability == Capability::InspectMap {
+            return Err("Map inspection requires a generated map snapshot".into());
+        }
+        self.invoke_input(
+            action,
+            capability,
+            parameters,
+            timeout,
+            cancel,
+            |parameters| {
+                serde_json::to_vec(&Request {
+                    protocol: API_VERSION,
+                    id: 1,
+                    action: action.into(),
+                    parameters,
+                    project: project.clone(),
+                })
+                .map_err(|error| error.to_string())
+            },
+        )
+    }
+
+    pub fn invoke_map(
+        &self,
+        action: &str,
+        map: MapSnapshot,
+        parameters: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<MapReport, String> {
+        match self.invoke_input(
+            action,
+            Capability::InspectMap,
+            parameters,
+            timeout,
+            cancel,
+            |parameters| {
+                serde_json::to_vec(&MapRequest {
+                    protocol: API_VERSION,
+                    id: 1,
+                    action: action.into(),
+                    parameters,
+                    map,
+                })
+                .map_err(|error| error.to_string())
+            },
+        )? {
+            Outcome::MapReport(report) => Ok(report),
+            _ => Err("Expected a map inspection report".into()),
+        }
+    }
+
+    fn invoke_input(
+        &self,
+        action: &str,
+        capability: Capability,
+        parameters: Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+        encode: impl FnOnce(Value) -> Result<Vec<u8>, String>,
+    ) -> Result<Outcome, String> {
         if cancel.load(Ordering::Relaxed) {
             return Err("Plugin cancelled".into());
         }
@@ -549,14 +634,7 @@ impl Loaded {
         {
             return Err("Plugin parameters exceed 64 KiB".into());
         }
-        let request = Request {
-            protocol: API_VERSION,
-            id: 1,
-            action: action.into(),
-            parameters,
-            project: project.clone(),
-        };
-        let raw = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+        let raw = encode(parameters)?;
         if raw.len() > MAX_MESSAGE {
             return Err("Plugin request exceeds 4 MiB".into());
         }
@@ -654,9 +732,13 @@ impl Loaded {
                     ));
                 }
                 return match capability {
-                    Capability::Transform => validate_response(out, request.id)
-                        .map(|recipe| Outcome::Recipe(Box::new(recipe))),
-                    Capability::Inspect => validate_report(out, request.id).map(Outcome::Report),
+                    Capability::Transform => {
+                        validate_response(out, 1).map(|recipe| Outcome::Recipe(Box::new(recipe)))
+                    }
+                    Capability::Inspect => validate_report(out, 1).map(Outcome::Report),
+                    Capability::InspectMap => {
+                        validate_report_with(out, 1, MapReport::validate).map(Outcome::MapReport)
+                    }
                 };
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -720,14 +802,22 @@ fn validate_response(bytes: &[u8], id: u64) -> Result<Project, String> {
 }
 
 fn validate_report(bytes: &[u8], id: u64) -> Result<Report, String> {
-    let response: ReportResponse =
+    validate_report_with(bytes, id, Report::validate)
+}
+
+fn validate_report_with<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    id: u64,
+    validate: impl FnOnce(&T) -> Result<(), String>,
+) -> Result<T, String> {
+    let response: ReportResponse<T> =
         serde_json::from_slice(bytes).map_err(|e| format!("Invalid plugin response: {e}"))?;
     if response.protocol != API_VERSION || response.id != id {
         return Err("Plugin response protocol/request mismatch".into());
     }
     match (response.report, response.error) {
         (Some(report), None) => {
-            report.validate()?;
+            validate(&report)?;
             Ok(report)
         }
         (None, Some(error)) if !error.trim().is_empty() && error.len() <= 4096 => {
@@ -783,9 +873,22 @@ mod tests {
 
         let mut restarted = Registry::load(registry_path.clone()).unwrap();
         assert_eq!(restarted.packages(), registry.packages());
-        assert_eq!(restarted.packages()[0].inspect(|| false).unwrap().manifest.version, "1");
+        assert_eq!(
+            restarted.packages()[0]
+                .inspect(|| false)
+                .unwrap()
+                .manifest
+                .version,
+            "1"
+        );
         let newer = install("first", "2");
-        assert!(restarted.packages()[0].inspect(|| false).err().unwrap().contains("Package changed"));
+        assert!(
+            restarted.packages()[0]
+                .inspect(|| false)
+                .err()
+                .unwrap()
+                .contains("Package changed")
+        );
         assert_eq!(restarted.register(&newer).unwrap(), 0);
         assert!(registry.remove(1).is_err());
         assert_eq!(registry.packages().len(), 2);

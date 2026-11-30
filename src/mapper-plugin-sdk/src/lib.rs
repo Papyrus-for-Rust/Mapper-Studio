@@ -1,4 +1,6 @@
-//! Standard input and output for Mapper API 1 recipe plugins.
+//! Standard input and output for Mapper API 1 plugins.
+
+pub mod map;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
@@ -65,20 +67,27 @@ impl Reply {
 
 impl Report {
     pub fn validate(&self) -> Result<(), String> {
-        let valid_text = |text: &str| {
-            !text.trim().is_empty() && text.len() <= 1024 && !text.chars().any(char::is_control)
-        };
-        if !valid_text(&self.summary)
-            || self.findings.len() > 128
-            || self
-                .findings
-                .iter()
-                .any(|finding| !valid_text(&finding.message))
-        {
-            return Err("Plugin report exceeds its finding or text limits".into());
-        }
-        Ok(())
+        validate_report_text(
+            &self.summary,
+            self.findings.iter().map(|item| item.message.as_str()),
+        )
     }
+}
+
+fn validate_report_text<'a>(
+    summary: &str,
+    messages: impl ExactSizeIterator<Item = &'a str>,
+) -> Result<(), String> {
+    let valid_text = |text: &str| {
+        !text.trim().is_empty() && text.len() <= 1024 && !text.chars().any(char::is_control)
+    };
+    if !valid_text(summary)
+        || messages.len() > 128
+        || messages.into_iter().any(|message| !valid_text(message))
+    {
+        return Err("Plugin report exceeds its finding or text limits".into());
+    }
+    Ok(())
 }
 
 /// Read a complete request, run the action, and write one response.
@@ -88,7 +97,7 @@ pub fn serve(
     output: impl Write,
     handler: impl FnOnce(Request) -> Result<Value, String>,
 ) -> io::Result<()> {
-    serve_response(input, output, Some("project"), |request| {
+    serve_recipe_response(input, output, Some("project"), |request| {
         handler(request).map(Reply::Recipe)
     })
 }
@@ -99,8 +108,26 @@ pub fn serve_inspection(
     output: impl Write,
     handler: impl FnOnce(Request) -> Result<Report, String>,
 ) -> io::Result<()> {
-    serve_response(input, output, Some("report"), |request| {
+    serve_recipe_response(input, output, Some("report"), |request| {
         handler(request).map(Reply::Report)
+    })
+}
+
+fn serve_recipe_response(
+    input: impl Read,
+    output: impl Write,
+    error_field: Option<&str>,
+    handler: impl FnOnce(Request) -> Result<Reply, String>,
+) -> io::Result<()> {
+    serve_response(input, output, error_field, |raw| {
+        let request: Request = serde_json::from_slice(raw)?;
+        if request.protocol != API_VERSION || !request.project.is_object() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid Mapper plugin request",
+            ));
+        }
+        Ok((request.id, handler(request).and_then(Reply::into_field)))
     })
 }
 
@@ -108,7 +135,7 @@ fn serve_response(
     input: impl Read,
     mut output: impl Write,
     error_field: Option<&str>,
-    handler: impl FnOnce(Request) -> Result<Reply, String>,
+    dispatch: impl FnOnce(&[u8]) -> io::Result<(u64, Result<(&'static str, Value), String>)>,
 ) -> io::Result<()> {
     let mut raw = Vec::new();
     input.take((MAX_MESSAGE + 2) as u64).read_to_end(&mut raw)?;
@@ -121,19 +148,12 @@ fn serve_response(
             "Plugin request exceeds 4 MiB",
         ));
     }
-    let request: Request = serde_json::from_slice(&raw)?;
-    if request.protocol != API_VERSION || !request.project.is_object() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid Mapper plugin request",
-        ));
-    }
-    let id = request.id;
+    let (id, result) = dispatch(&raw)?;
     let mut response = json!({"protocol":API_VERSION, "id":id, "error":null});
     if let Some(field) = error_field {
         response[field] = Value::Null;
     }
-    let field = match handler(request).and_then(Reply::into_field) {
+    let field = match result {
         Ok((field, value)) => {
             response[field] = value;
             Some(field)
@@ -176,7 +196,7 @@ pub fn serve_inspection_stdio(
 pub fn serve_action_stdio(
     handler: impl FnOnce(Request) -> Result<Reply, String>,
 ) -> io::Result<()> {
-    serve_response(io::stdin().lock(), io::stdout().lock(), None, handler)
+    serve_recipe_response(io::stdin().lock(), io::stdout().lock(), None, handler)
 }
 
 #[cfg(test)]

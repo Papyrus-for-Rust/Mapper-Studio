@@ -1,10 +1,16 @@
-param([string]$OutputDirectory = 'artifacts/plugins/sdk-monument-policy')
+param(
+    [string]$OutputDirectory,
+    [ValidateSet('monument_policy', 'map_qa')][string]$Example = 'monument_policy'
+)
+if (!$OutputDirectory) {
+    $OutputDirectory = "artifacts/plugins/sdk-$($Example.Replace('_', '-'))"
+}
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $artifact = $null
-& cargo build --manifest-path (Join-Path $workspace 'Cargo.toml') -p mapper-plugin-sdk --example monument_policy --locked --message-format=json-render-diagnostics | ForEach-Object {
+& cargo build --manifest-path (Join-Path $workspace 'Cargo.toml') -p mapper-plugin-sdk --example $Example -j 1 --locked --message-format=json-render-diagnostics | ForEach-Object {
     $event = $_ | ConvertFrom-Json
-    if ($event.reason -eq 'compiler-artifact' -and $event.executable -and $event.target.name -eq 'monument_policy' -and $event.target.kind -contains 'example') {
+    if ($event.reason -eq 'compiler-artifact' -and $event.executable -and $event.target.name -eq $Example -and $event.target.kind -contains 'example') {
         $artifact = $event.executable
     }
     if ($event.reason -eq 'compiler-message' -and $event.message.rendered) {
@@ -15,7 +21,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Plugin SDK example build failed.' }
 if (-not $artifact -or -not (Test-Path -LiteralPath $artifact -PathType Leaf)) { throw 'Cargo did not report the plugin executable.' }
 $directory = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
-$exe = Join-Path $directory 'monument-policy.exe'
+$exeName = $Example.Replace('_', '-') + '.exe'
+$exe = Join-Path $directory $exeName
 Copy-Item -LiteralPath $artifact -Destination $exe -Force
 $manifestPath = Join-Path $directory 'mapper-plugin.json'
 $manifest = [ordered]@{
@@ -43,6 +50,24 @@ $manifest = [ordered]@{
         description = 'Report required targets and whether monuments are disabled.'
         capability = 'recipe.inspect'
         parameters = @()
+    })
+}
+if ($Example -eq 'map_qa') {
+    $manifest.id = 'papyrus.example.map-qa'
+    $manifest.name = 'Map QA'
+    $manifest.description = 'Check monument placement and inspect road and rail connections.'
+    $manifest.executable = $exeName
+    $manifest.capabilities = @('map.inspect')
+    $manifest.actions = @([ordered]@{
+        id = 'check-map'
+        title = 'Check generated map'
+        description = 'Report missing required monuments and flag paths with no nearby endpoint join.'
+        capability = 'map.inspect'
+        parameters = @([ordered]@{
+            id = 'join_radius_m'
+            label = 'Join radius (m)'
+            control = [ordered]@{ type = 'number'; default = 8; min = 1; max = 100 }
+        })
     })
 }
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
