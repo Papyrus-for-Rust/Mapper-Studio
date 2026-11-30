@@ -131,17 +131,15 @@ fn scenery_rules(ui: &mut egui::Ui, options: &mut mapper_studio::recipe_options:
             *exclusion = include.map(|value| !value);
         }
     }
-    generation_rule(ui, "Build on roads", &mut options.build_on_roads,
+    generation_binary(ui, "Build on roads", &mut options.build_on_roads,
         "Remove Road topology on export. Rail and monument restrictions stay active. The companion plugin also handles road collider checks.",
-        "Keep Road topology and its construction restrictions.",
-        "Keep standard road construction restrictions.");
+        "Keep Road topology and its construction restrictions.");
 }
 
 fn jungle_spawn_rule(ui: &mut egui::Ui, options: &mut mapper_studio::recipe_options::Options) {
-    generation_rule(ui, "Jungle spawns", &mut options.jungle_beach_spawns,
+    generation_binary(ui, "Jungle spawns", &mut options.jungle_beach_spawns,
         "Blend a spawn-compatible biome into eligible jungle beach cells.",
-        "Skip the jungle beach spawn adjustment.",
-        "Use standard beach spawn rules.");
+        "Skip the jungle beach spawn adjustment.");
 }
 
 fn prefab_blocklist(
@@ -695,23 +693,33 @@ impl Studio {
     fn additional_recipe_options(&mut self, ui: &mut egui::Ui, topic: RecipeTab) {
         use mapper_studio::recipe_options::Landmark;
         let (size, seed, stages) = (self.project.size, self.project.master_seed, self.project.seeds);
+        let landmark_source = (topic == RecipeTab::Landmarks).then(|| {
+            self.monuments.source.as_ref()?.stage_source.as_ref()
+                .zip(self.prefabs.catalog(&self.project))
+        }).flatten();
         let options = &mut self.project.options;
         if topic == RecipeTab::Landmarks {
             recipe_disclosure(ui, "Landmarks", "Set generation preferences for oasis, lake, and canyon variants.", |ui| {
                 for family in Landmark::ALL {
                     generation_rule(ui, family.label(), options.landmark(family),
-                        "Allow this landmark family and its variants to generate.",
+                        "Try to place this landmark even below its usual map size. Terrain and spacing rules still apply.",
                         "Skip every variant in this landmark family.",
-                        "Use the normal landmark selection for this installation and terrain.");
+                        "Use the normal landmark search for this installation.");
+                    if options.landmark_choice(family) == Some(true)
+                        && let Some((source, catalog)) = &landmark_source
+                        && let Some(minimum) = source.landmark_minimum(catalog, family)
+                        && size < minimum
+                    {
+                        ui.weak(format!("{} normally starts at {minimum} m. Mapper will try it on this map.", family.label()));
+                    }
                 }
             });
         }
         if topic == RecipeTab::Output {
             recipe_disclosure(ui, "Output", "Configure the exported map filename, cargo route, and webhook.", |ui| {
-                generation_rule(ui, "Bake cargo route", &mut options.cargo_path,
+                generation_binary(ui, "Bake cargo route", &mut options.cargo_path,
                     "Save an offshore route for the Papyrus Cargo Route or CargoPath server plugin.",
-                    "Export without a baked cargo route.",
-                    "Let the server generate the cargo ship route.");
+                    "Export without a baked cargo route.");
                 filename_template_editor(ui, &mut options.filename_template);
                 if in_recipe_tab(ui) {
                     let id = egui::Id::new(RECIPE_TITLE_TEMPLATE_DRAFT);
@@ -1351,6 +1359,12 @@ fn generation_rule(ui: &mut egui::Ui, name: &str, value: &mut Option<bool>, yes:
     }
 }
 
+fn generation_binary(ui: &mut egui::Ui, name: &str, value: &mut Option<bool>, yes: &str, no: &str) {
+    if let Some(choice) = binary_generation_rule(ui, name, value.unwrap_or(false), yes, no) {
+        *value = Some(choice);
+    }
+}
+
 /// Edit a generation override. An unset value inherits the generator default.
 pub(super) fn generation_override(
     ui: &mut egui::Ui,
@@ -1410,10 +1424,9 @@ fn generation_choice_row(
         let framed = wide || in_settings;
         let choice_width = if in_settings { 41. } else if wide { 36. } else { 25. };
         let choice_gap = if framed { 1. } else { 2. };
-        let default_gap = if in_settings && choices.len() == 3 { 7. } else { 0. };
         let height = ui.spacing().interact_size.y;
         let label_width = (ui.available_width()
-            - ui.spacing().item_spacing.x - choices.len() as f32 * (choice_width + choice_gap) - default_gap)
+            - ui.spacing().item_spacing.x - choices.len() as f32 * (choice_width + choice_gap))
             .max(0.);
         let label = ui.allocate_ui_with_layout(
             egui::vec2(label_width, height),
@@ -1437,9 +1450,8 @@ fn generation_choice_row(
             for (index, &(title, option, description)) in choices.iter().enumerate() {
                 let mut button = egui::Button::selectable(value == option, title);
                 if framed {
-                    let left = if index == 0 || (option.is_none() && in_settings) { radius } else { 0 };
-                    let right = if index == choices.len() - 1 || (in_settings && option == Some(false)) { radius } else { 0 };
-                    if option.is_none() && default_gap > 0. { ui.add_space(default_gap); }
+                    let left = if index == 0 { radius } else { 0 };
+                    let right = if index == choices.len() - 1 { radius } else { 0 };
                     button = button.frame(true).frame_when_inactive(true)
                         .corner_radius(egui::CornerRadius { nw: left, sw: left, ne: right, se: right });
                 } else {
@@ -2223,6 +2235,7 @@ mod tests {
                 output
             };
             let click = |app: &mut Studio, render: &mut dyn FnMut(&mut Studio, Vec<egui::Event>) -> egui::FullOutput, pos| {
+                render(app, vec![egui::Event::PointerMoved(pos)]);
                 for pressed in [true, false] {
                     render(app, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
                         pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
@@ -2236,7 +2249,7 @@ mod tests {
             for (caption, expected) in [("Yes", Some(true)), ("No", Some(false)), ("?", None)] {
                 let output = render(&mut app, vec![]);
                 click(&mut app, &mut render, rule_choice(&output, "Oasis", caption));
-                assert_eq!(app.project.options.oasis, expected);
+                assert_eq!(app.project.options.oasis, expected, "Oasis {caption} in dark={dark}");
                 assert_eq!(app.project.options.landmark_blocker(OASIS).is_some(), expected == Some(false));
             }
             for (caption, excluded) in [("No", Some(true)), ("Yes", Some(false)), ("?", None)] {
@@ -2249,7 +2262,18 @@ mod tests {
                 assert_eq!(options.remove_road_powerlines, excluded);
                 assert_eq!(options.remove_large_powerlines, excluded);
             }
+            for (caption, expected) in [("Yes", Some(true)), ("No", Some(false))] {
+                let output = render(&mut app, vec![]);
+                click(&mut app, &mut render, rule_choice(&output, "Bake cargo route", caption));
+                assert_eq!(app.project.options.cargo_path, expected);
+            }
             let output = render(&mut app, vec![]);
+            let cargo_row = recipe_text(&output, "Bake cargo route").unwrap();
+            assert!(!output.shapes.iter().any(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "?" =>
+                    ((text.pos + text.galley.size() * 0.5).y - cargo_row.y).abs() < 2.,
+                _ => false,
+            }));
             for name in ["Rail tunnels", "Road powerlines", "Large powerlines", "Jungle spawns", "Bake cargo route"] {
                 assert!(recipe_text(&output, name).is_some(), "Missing rule {name}");
             }
