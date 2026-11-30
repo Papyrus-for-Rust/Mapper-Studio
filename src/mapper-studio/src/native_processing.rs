@@ -307,6 +307,26 @@ fn build_initial(
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
+    // Ordered terrain applies this after the terrain graph and offshore islands.
+    // Older native workflows need the shaped terrain before river derivation.
+    if key.flat_coasts {
+        source.key.flat_coasts = true;
+        if !defer_rivers {
+            progress("Flattening coasts", 0.956, None);
+            let layers = Arc::make_mut(&mut source.layers);
+            if !papyrus_terrain::flat_coasts::apply(
+                &mut layers.height,
+                layers.height_resolution,
+                layers.surface_resolution,
+                layers.size,
+                || cancel.load(Ordering::Relaxed),
+            )? {
+                return Ok(None);
+            }
+            source.heights = Arc::new(layers.sample_heights(native_preview::RESOLUTION)?);
+            source.image = ColorImage::new([0, 0], Vec::new());
+        }
+    }
     let raw_source = (render && key.rivers.is_some()).then(|| source.clone());
     let Some(mut source) = derive_rivers(
         root,

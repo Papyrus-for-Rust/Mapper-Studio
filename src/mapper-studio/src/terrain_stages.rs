@@ -74,7 +74,7 @@ fn cache_key(
         .filter(|t| t.prefab_path.as_ref().is_some_and(|p| paths.contains(p)))
         .collect::<Vec<_>>();
     targets.sort_by_key(|t| t.instance_id);
-    let identity = serde_json::json!({
+    let mut identity = serde_json::json!({
         "version":"mapper-prepared-terrain-2", "terrain":project.terrain_key(),
         "placement":project.placement_engine, "composition":project.composition_engine,
         "rules":project.monument_rules, "targets":targets, "monuments":project.performance.monuments,
@@ -87,6 +87,9 @@ fn cache_key(
         "catalog":catalog, "bindings":bindings, "memory":memory,
         "palette":source.palette.as_ref().map(|p| &p.sha256),
     });
+    if project.options.flat_coasts {
+        identity["coastal_shaping"] = papyrus_terrain::flat_coasts::VERSION.into();
+    }
     Ok(Sha256::digest(serde_json::to_vec(&identity).map_err(|e| e.to_string())?).into())
 }
 

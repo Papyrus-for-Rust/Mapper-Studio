@@ -766,7 +766,7 @@ impl Studio {
             .and_then(|source| native_profile::for_source(source, project.native_profile.as_ref()).ok());
         let settings = profile.as_ref().map(|profile| &profile.settings);
         if topic == RecipeTab::Terrain {
-            let supports_islands = project.supports_terrain_graph();
+            let supports_terrain_shaping = project.supports_terrain_graph();
             let resources = self.preferences.generation_resources;
             self.erosion_comparison.sync(project.size, resources);
             if !project.supports_gpu_erosion() {
@@ -786,7 +786,13 @@ impl Studio {
                 project.terrain_overrides = settings.filter(|_| enabled).map(TerrainOverrides::from_settings);
             }
             terrain.body(|ui| {
-                ui.add_enabled_ui(supports_islands, |ui| {
+                ui.add_enabled(
+                    project.supports_flat_coasts() || project.options.flat_coasts,
+                    egui::Checkbox::new(&mut project.options.flat_coasts, "Flatten coasts"),
+                )
+                .on_hover_text("Gently grades beaches and shallows the seabed along coasts and bays.")
+                .on_disabled_hover_text("Requires a selected Rust installation.");
+                ui.add_enabled_ui(supports_terrain_shaping, |ui| {
                     let mut custom = project.options.island_intensity.is_some();
                     if ui.checkbox(&mut custom, "Custom island intensity").changed() {
                         project.options.island_intensity = custom.then_some(3);

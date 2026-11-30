@@ -115,6 +115,18 @@ pub fn generate(
         }
         drop(reporter);
     }
+    if project.options.flat_coasts {
+        let _progress = crate::loading_progress::begin("Flattening coasts", None);
+        if !papyrus_terrain::flat_coasts::apply(
+            &mut layers.height,
+            layers.height_resolution,
+            layers.surface_resolution,
+            layers.size,
+            &cancelled,
+        )? {
+            return Ok(None);
+        }
+    }
     let mut alpha = vec![255; base.surface_resolution.pow(2)];
     let mut prior = placement_preview::CanonicalPlacement {
         solution: Solution {

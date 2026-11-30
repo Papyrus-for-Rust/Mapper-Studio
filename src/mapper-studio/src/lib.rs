@@ -177,6 +177,8 @@ pub struct TerrainKey {
     pub native_profile: Option<native_profile::Profile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rivers: Option<river_generation::Key>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flat_coasts: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -444,6 +446,7 @@ impl Project {
     }
     pub fn terrain_key(&self) -> TerrainKey {
         TerrainKey {
+            flat_coasts: self.options.flat_coasts,
             rivers: self.rivers.as_ref().map(|recipe| river_generation::Key {
                 recipe: recipe.clone(),
                 seed: self.seeds[2].value,
@@ -563,6 +566,10 @@ impl Project {
         self.supports_terrain_graph()
     }
 
+    pub fn supports_flat_coasts(&self) -> bool {
+        native_preview::is_native(&self.preview_engine) && self.installation.is_some()
+    }
+
     pub fn supports_terrain_graph(&self) -> bool {
         terrain_stages::enabled(self)
             && self.installation.is_some()
@@ -571,6 +578,9 @@ impl Project {
 
     pub fn validate(&self) -> Result<(), String> {
         self.options.validate()?;
+        if self.options.flat_coasts && !self.supports_flat_coasts() {
+            return Err("Flat coasts require a selected Rust installation".into());
+        }
         if self.options.island_intensity.is_some_and(|intensity| intensity > 0)
             && !self.supports_terrain_graph()
         {
