@@ -968,6 +968,7 @@ impl Studio {
             && &current.targets == targets
             && &current.performance == performance
             && current.options.early_placement_key() == options.early_placement_key()
+            && current.options.flat_coasts == options.flat_coasts
             && current.options.river_limit == options.river_limit
             && &current.composition_engine == composition_engine
             && &current.monument_assets == monument_assets

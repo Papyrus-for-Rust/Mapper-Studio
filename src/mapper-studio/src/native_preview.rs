@@ -26,6 +26,7 @@ pub fn is_native(engine: &str) -> bool {
 pub fn source_key(key: &TerrainKey) -> TerrainKey {
     let mut raw = processing_key(key);
     raw.rivers = None;
+    raw.flat_coasts = false;
     raw
 }
 /// Derived terrain identity retains the river recipe and independent seed.

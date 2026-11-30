@@ -70,6 +70,8 @@ pub struct Options {
     pub build_on_roads: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jungle_beach_spawns: Option<bool>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub flat_coasts: bool,
     pub island_intensity: Option<u8>,
     pub river_limit: Option<u8>,
     pub prefab_blocklist: Vec<String>,
@@ -309,4 +311,19 @@ fn valid_prefab(entry: &str) -> bool {
         && entry
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"/_.- ".contains(&c))
+}
+
+#[cfg(test)]
+mod flat_coasts_tests {
+    use super::Options;
+
+    #[test]
+    fn flat_coasts_defaults_off_and_round_trips_in_recipes() {
+        let old: Options = serde_json::from_str("{}").unwrap();
+        assert!(!old.flat_coasts);
+        assert!(serde_json::to_value(&old).unwrap().get("flat_coasts").is_none());
+        let enabled = Options { flat_coasts: true, ..old };
+        let json = serde_json::to_string(&enabled).unwrap();
+        assert_eq!(serde_json::from_str::<Options>(&json).unwrap(), enabled);
+    }
 }

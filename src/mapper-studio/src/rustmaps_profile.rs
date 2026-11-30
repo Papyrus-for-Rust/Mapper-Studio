@@ -184,8 +184,15 @@ fn terrain(config: &Value, recipe: &mut Project, skipped: &mut Vec<String>) {
             skipped.push("Island intensity must be between 0 and 10".into());
         }
     }
+    let flat_coasts = &config["flattenShoreAndBay"];
+    match flat_coasts.as_bool() {
+        Some(flatten) if !flatten || recipe.supports_flat_coasts() => {
+            recipe.options.flat_coasts = flatten;
+        }
+        _ if active(flat_coasts) => skipped.push("Flatten shore and bay".into()),
+        _ => {}
+    }
     for (key, label) in [
-        ("flattenShoreAndBay", "Flatten shore and bay"),
         ("landSize", "Land size"),
         ("mountainConfig", "Mountain configuration"),
         ("islandCount", "Island count"),

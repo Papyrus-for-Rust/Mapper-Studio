@@ -49,6 +49,7 @@ pub mod monument_stage;
 pub mod monuments;
 pub mod native_layers;
 pub mod ocean;
+pub mod flat_coasts;
 pub mod offshore_search;
 pub mod offshore_tiers;
 pub mod shore_field;
