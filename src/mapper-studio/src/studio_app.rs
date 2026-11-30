@@ -3,6 +3,7 @@
 mod prepared_assets;
 mod generation_ui;
 mod recipe_tabs;
+mod recipe_dock;
 mod recipe_library;
 use recipe_tabs::FIRST_RECIPE;
 mod tool_icons;
@@ -82,7 +83,7 @@ fn layout() -> DockState<Tab> {
     let mut dock = DockState::new(vec![Tab::Home]);
     let [workspace, _recipe] = dock.main_surface_mut().split_left(
         NodeIndex::root(),
-        0.22,
+        recipe_dock::SIDEBAR_FRACTION,
         vec![Tab::Recipe(FIRST_RECIPE), Tab::RecipeAdd],
     );
     let [center, outliner] = dock.main_surface_mut().split_right(
@@ -2344,6 +2345,7 @@ impl TabViewer for Tabs<'_> {
     }
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
         workbench_style::finish_dock_title(response);
+        recipe_dock::track_drag(*tab, response);
         if *tab == Tab::RecipeAdd {
             response.clone().on_hover_text("New recipe");
             if response.clicked() && self.studio.recipe_tabs.can_add() {
@@ -2719,9 +2721,11 @@ impl eframe::App for Studio {
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(vec![]));
         egui::CentralPanel::default().frame(workbench_style::dock_frame(ui)).show(ui, |ui| {
             let mut tabs = Tabs::new(self, snapshot, &dock);
-            DockArea::new(&mut dock).style(workbench_style::dock(ui))
-                .show_leaf_close_all_buttons(false).show_leaf_collapse_buttons(false)
-                .show_inside(ui, &mut tabs);
+            recipe_dock::show(ui, &mut dock, |ui, dock| {
+                DockArea::new(dock).style(workbench_style::dock(ui))
+                    .show_leaf_close_all_buttons(false).show_leaf_collapse_buttons(false)
+                    .show_inside(ui, &mut tabs);
+            });
             tabs.finish(&mut dock);
         });
         self.show_monument_dialog(&ctx);
