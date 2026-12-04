@@ -135,6 +135,7 @@ impl Profile {
             include_str!("../../../compatibility/monuments/client-8dd4e235-coastal.json"),
             include_str!("../../../compatibility/monuments/client-58f3263f-coastal.json"),
             include_str!("../../../compatibility/monuments/client-0a30b45d-coastal.json"),
+            include_str!("../../../compatibility/monuments/client-6891ecc0-coastal.json"),
         ] {
             let profile: Self = serde_json::from_str(raw).map_err(|error| error.to_string())?;
             if profile.native_sha256 == catalog.installation.native.sha256 {

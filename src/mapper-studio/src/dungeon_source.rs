@@ -65,6 +65,7 @@ fn profile(catalog: &Catalog) -> Result<Option<(Profile, &'static str)>, String>
         include_str!("../../../compatibility/dungeons/client-8dd4e235.json"),
         include_str!("../../../compatibility/dungeons/client-58f3263f.json"),
         include_str!("../../../compatibility/dungeons/client-0a30b45d.json"),
+        include_str!("../../../compatibility/dungeons/client-6891ecc0.json"),
     ] {
         let p: Profile = serde_json::from_str(raw).map_err(|e| e.to_string())?;
         if p.native_sha256 == catalog.installation.native.sha256

@@ -12,11 +12,12 @@ use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path};
 
 const LIMIT: u64 = 16 * 1024 * 1024;
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/cliffs/client-0f703d43-coastal.json"),
     include_str!("../../../compatibility/cliffs/client-8dd4e235-coastal.json"),
     include_str!("../../../compatibility/cliffs/client-58f3263f-coastal.json"),
     include_str!("../../../compatibility/cliffs/client-0a30b45d-coastal.json"),
+    include_str!("../../../compatibility/cliffs/client-6891ecc0-coastal.json"),
 ];
 
 #[derive(Deserialize)]

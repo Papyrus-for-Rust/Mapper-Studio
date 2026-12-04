@@ -5,11 +5,12 @@ use serde::Deserialize;
 
 pub(crate) const MAXIMUM_WORK: usize = 192_000_000;
 
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/topology/client-0f703d43-cliff.json"),
     include_str!("../../../compatibility/topology/client-8dd4e235-cliff.json"),
     include_str!("../../../compatibility/topology/client-58f3263f-cliff.json"),
     include_str!("../../../compatibility/topology/client-0a30b45d-cliff.json"),
+    include_str!("../../../compatibility/topology/client-6891ecc0-cliff.json"),
 ];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -10,11 +10,12 @@ use std::{
     path::Path,
 };
 pub const VERSION: &str = "papyrus-source-road-inputs-1";
-const ENUM_PROFILES: [&[u8]; 4] = [
+const ENUM_PROFILES: [&[u8]; 5] = [
     include_bytes!("../../../compatibility/infrastructure/client-e7156192-road-enums.json"),
     include_bytes!("../../../compatibility/infrastructure/client-199a470f-road-enums.json"),
     include_bytes!("../../../compatibility/infrastructure/client-516653f6-road-enums.json"),
     include_bytes!("../../../compatibility/infrastructure/client-83e70314-road-enums.json"),
+    include_bytes!("../../../compatibility/infrastructure/client-e3ab3edb-road-enums.json"),
 ];
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

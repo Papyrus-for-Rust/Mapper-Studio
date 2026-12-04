@@ -92,6 +92,7 @@ impl Model {
             include_str!("../../../compatibility/monuments/client-199a470f-environment.json"),
             include_str!("../../../compatibility/monuments/client-516653f6-environment.json"),
             include_str!("../../../compatibility/monuments/client-83e70314-environment.json"),
+            include_str!("../../../compatibility/monuments/client-e3ab3edb-environment.json"),
         ] {
             let model = Self::parse(raw)?;
             if model.0.native == *native {

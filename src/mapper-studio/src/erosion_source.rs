@@ -10,11 +10,12 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
 
 pub const VERSION: &str = "papyrus-installation-erosion-1";
-const PROFILES: [&str; 4] = [
+const PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/erosion/client-0f703d43.json"),
     include_str!("../../../compatibility/erosion/client-8dd4e235.json"),
     include_str!("../../../compatibility/erosion/client-58f3263f.json"),
     include_str!("../../../compatibility/erosion/client-0a30b45d.json"),
+    include_str!("../../../compatibility/erosion/client-6891ecc0.json"),
 ];
 
 #[derive(Deserialize)]

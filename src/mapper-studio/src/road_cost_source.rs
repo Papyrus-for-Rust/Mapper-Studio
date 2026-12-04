@@ -9,17 +9,19 @@ pub const COASTAL_ENTRANCES_VERSION: &str = "papyrus-coastal-road-entrances-1";
 pub const PROJECTED_COASTAL_ENTRANCES_VERSION: &str = "papyrus-coastal-road-entrances-2";
 pub const LATTICE_COASTAL_ENTRANCES_VERSION: &str = "papyrus-coastal-road-entrances-3";
 pub const GROUND_GUIDED_COASTAL_ENTRANCES_VERSION: &str = "papyrus-coastal-road-entrances-4";
-const BUNDLED_PROFILES: [&str; 4] = [
+const BUNDLED_PROFILES: [&str; 5] = [
     include_str!("../../../compatibility/infrastructure/client-0f703d43-road-reservations.json"),
     include_str!("../../../compatibility/infrastructure/client-8dd4e235-road-reservations.json"),
     include_str!("../../../compatibility/infrastructure/client-58f3263f-road-reservations.json"),
     include_str!("../../../compatibility/infrastructure/client-0a30b45d-road-reservations.json"),
+    include_str!("../../../compatibility/infrastructure/client-6891ecc0-road-reservations.json"),
 ];
-const SEMANTIC_CAPTURES: [&str; 4] = [
+const SEMANTIC_CAPTURES: [&str; 5] = [
     include_str!("../../../compatibility/infrastructure/client-0f703d43-road-semantics.json"),
     include_str!("../../../compatibility/infrastructure/client-8dd4e235-road-semantics.json"),
     include_str!("../../../compatibility/infrastructure/client-58f3263f-road-semantics.json"),
     include_str!("../../../compatibility/infrastructure/client-0a30b45d-road-semantics.json"),
+    include_str!("../../../compatibility/infrastructure/client-6891ecc0-road-semantics.json"),
 ];
 /// The source road costmap reads the existing placement map after rail paths
 /// reserve their strips. This is a soft source cost, not a collision obstacle.

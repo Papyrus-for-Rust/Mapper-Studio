@@ -47,6 +47,7 @@ impl Profile {
                 "client-0f703d43-road-terrain-1" | "client-8dd4e235-road-terrain-1"
                     | "client-58f3263f-road-terrain-1"
                     | "client-0a30b45d-road-terrain-1"
+                    | "client-6891ecc0-road-terrain-1"
             )
             || [
                 self.road_paint_profile_sha256.as_str(),
@@ -84,6 +85,7 @@ impl Profile {
             CURRENT_DATA,
             include_str!("../../../compatibility/infrastructure/client-58f3263f-road-terrain.json"),
             include_str!("../../../compatibility/infrastructure/client-0a30b45d-road-terrain.json"),
+            include_str!("../../../compatibility/infrastructure/client-6891ecc0-road-terrain.json"),
         ] {
             let profile: Self = serde_json::from_str(raw).map_err(|e| e.to_string())?;
             profile.validate()?;

@@ -1,0 +1,45 @@
+{
+  "format": "papyrus-roadside-monument-profile",
+  "schema": 1,
+  "id": "client-6891ecc0-roadside-1",
+  "sources": [
+    {
+      "relative_path": "RustClient_Data/Plugins/x86_64/RustNative.dll",
+      "sha256": "6891ecc0f937a6e62eedcade778463aecd9ca9b840f1c0e3bf6d024f8fe22aa2",
+      "bytes": 1753936
+    },
+    {
+      "relative_path": "Bundles/AssetSceneManifest.json",
+      "sha256": "cda56c425d8c522c8f528e5a93317f50f031dbdb138748c4833e9802501146c0",
+      "bytes": 1423957
+    },
+    {
+      "relative_path": "Bundles/shared/assetscenes.bundle",
+      "sha256": "691c35b5de30ee67c8344e5da9d8d31e2dd0c7642aeb9e9f58547d6dcdb8667a",
+      "bytes": 919700560
+    },
+    {
+      "relative_path": "Bundles/maps/maps.bundle",
+      "bytes": 102755984,
+      "sha256": "e51dec0e2dff7117d337d0761e3210b8eed9f748c0dccffd9cd5a279e180e21d"
+    },
+    {
+      "relative_path": "GameAssembly.dll",
+      "bytes": 333800784,
+      "sha256": "e3ab3edb9982d1fde684290acfb3da82f844d7471a9aaee8d98aef211e526c66"
+    },
+    {
+      "relative_path": "RustClient_Data/il2cpp_data/Metadata/global-metadata.dat",
+      "bytes": 69569328,
+      "sha256": "2a34c234cf4f02f3167ed53c8d8d75f1c057900382bab16d0e6a378ec5968c86"
+    }
+  ],
+  "proposal_engine": "papyrus-roadside-monument-proposals-1",
+  "road_infrastructure_type": 0,
+  "trail_infrastructure_type": 2,
+  "sample_spacing": 5.0,
+  "end_padding": 5.0,
+  "group_attempts": 8,
+  "individual_candidates": 8,
+  "stage_layout": "mode-description"
+}
